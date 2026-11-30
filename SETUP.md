@@ -2,7 +2,7 @@
 
 Build the time server described in [README.md](README.md). Do the board sections with the Pi unplugged. Do the software section after it boots.
 
-The wiring, gpsd, and chrony steps below are what is running. PPS and NMEA have been tested. The GPS wires are pushed into the through-holes and make contact, but those five pins are not soldered yet. Do that with the Pi unplugged. Section 10 is the receiver pass. Those commands have not been run. Section 11 is the kernel attempt for the PPS interrupt. It has not been applied. Still not written here: the foam wrap, chronytop, the time-status page, the helper scripts, and chrony `tempcomp` if the Pi's own clock is still in use after the DS3231 is installed.
+The wiring, gpsd, and chrony steps below are what is running. PPS and NMEA have been tested. The GPS wires are pushed into the through-holes and make contact, but those five pins are not soldered yet. Do that with the Pi unplugged. Section 10 is the receiver pass. Run `scripts/ubx-receiver-setup.py` there; a raw `ubxtool` transcript is too noisy to check by eye, and that script has not been confirmed on this Pi yet. Section 11 is the kernel attempt for the PPS interrupt. It has not been applied. Still not written here: the foam wrap, chronytop, the time-status page, the helper scripts, and chrony `tempcomp` if the Pi's own clock is still in use after the DS3231 is installed.
 
 The PDFs behind the pin and voltage choices are in [hardware-docs/](hardware-docs/). Where a board is silkscreened, trust the printed name if it disagrees with a counted pin.
 
@@ -381,45 +381,33 @@ The DS3231 is the clock for the third case's next boot, and for any boot that ha
 
 ## 10. Receiver settings
 
-Do this after section 8 is healthy. gpsd has to be running and holding `/dev/ttyAMA0`, because `ubxtool` (from `gpsd-clients`) sends UBX through gpsd. It does not open the serial port itself. None of this has been run on this Pi.
+Do this after section 8 is healthy. gpsd has to be running and holding `/dev/ttyAMA0`, because `ubxtool` (from `gpsd-clients`) sends UBX through gpsd. It does not open the serial port itself.
 
-time-pi’s GPS notes cover two receivers. The baud recipe was worked out on a NEO-M9N at protocol 32.01 ([time-pi issue 11](https://github.com/geerlingguy/time-pi/issues/11)), and the playbook’s cable-delay task uses whatever `PROTVER` `MON-VER` reports. The survey-in block further down that README is for a ZED-F9T at protocol 29.20. This SparkFun board is the NEO-M9N case.
-
-### Confirm the module
+`ubxtool` prints every frame gpsd is carrying, so the pass is [scripts/ubx-receiver-setup.py](scripts/ubx-receiver-setup.py). From a checkout of this repo on the Pi:
 
 ```bash
-ubxtool -p MON-VER
+python3 scripts/ubx-receiver-setup.py
 ```
 
-The extension lines should include `PROTVER=32.01` and `MOD=NEO-M9N`. Geerling’s NEO-M9N on the same protocol also reported `FWVER=SPG 4.04`. If `PROTVER` is something else, stop and use the version the receiver printed. In this shell:
+The script passes `-P 32.01` itself. It runs `ubxtool -p MON-VER`, then writes the two configuration items, then reads each one back from RAM, battery-backed RAM, and flash. A run is good only when the last line is:
 
-```bash
-export UBXOPTS="-P 32.01"
+```text
+saved: CFG-NAVSPG-DYNMODEL=2 CFG-TP-ANT_CABLEDELAY=40 in ram, bbr, and flash
 ```
 
-That export lasts for the shell only. Later `SAVE` and `COLDBOOT` lines still pass `-P 32.01` on the command, which is the form that persisted in the time-pi notes.
+Anything short of that is a failed save. The script prints the ACK or the NAK and the item line it used, and it drops the rest. `python3 scripts/ubx-receiver-setup.py --verbose` keeps the full `ubxtool` transcript on stderr. The parser check, with no receiver attached, is `python3 scripts/ubx-receiver-setup.py --self-test`.
 
-If `ubxtool` answers `Type of /dev/ttyAMA0 is unknown`, gpsd’s baud and the receiver’s baud disagree. Put the matching `-s` speed back into `GPSD_OPTIONS` (38400 until the baud step below), restart gpsd, and try again.
+time-pi’s GPS notes cover two receivers. The baud recipe was worked out on a NEO-M9N at protocol 32.01 ([time-pi issue 11](https://github.com/geerlingguy/time-pi/issues/11)), and the playbook’s cable-delay task uses whatever `PROTVER` `MON-VER` reports. The survey-in block further down that README is for a ZED-F9T at protocol 29.20. This SparkFun board is the NEO-M9N case. The script stops before any write unless `MON-VER` reports `PROTVER=32.01` and `MOD=NEO-M9N`. Geerling’s NEO-M9N on the same protocol also reported `FWVER=SPG 4.04`. A different `FWVER` is printed and is not a failure. A different `PROTVER` is a stop.
+
+If the script says the gpsd baud and the receiver baud disagree, `ubxtool` answered `Type of /dev/ttyAMA0 is unknown`. Put the matching `-s` speed back into `GPSD_OPTIONS` (38400 until the baud step below), restart gpsd, and run the script again.
 
 ### Stationary mode
 
 The antenna does not move. The NEO-M9N integration manual (UBX-19014286) lists the stationary platform for a timing application: velocity is held at 0 m/s. The factory model is portable, value 0. Value 2 is stationary. time-pi does not set this. Its ZED-F9T path is TIME mode, which SPG 4.04 does not implement.
 
-```bash
-ubxtool -g CFG-NAVSPG-DYNMODEL
-ubxtool -z CFG-NAVSPG-DYNMODEL,2
-ubxtool -g CFG-NAVSPG-DYNMODEL
-```
+The script writes `CFG-NAVSPG-DYNMODEL,2` with `-z` and no layer argument. That is the gpsd form that stores the item in RAM, battery-backed RAM, and flash together. It then reads layers 0, 1, and 2, and each one has to come back `val 2`. A NAK on a layer after the write means that copy was not stored. A NAK on the write itself means the receiver refused the item. Leave the model alone in that case and do not keep retrying by hand.
 
-The second read should show `val 2` in the RAM layer. `-z` with no layer argument writes RAM, battery-backed RAM, and flash together (gpsd’s own example for this key). Confirm the flash copy:
-
-```bash
-ubxtool -g CFG-NAVSPG-DYNMODEL,2
-```
-
-That read should also show `val 2`. A NAK on the flash layer before the set only means the item was still at the firmware default. If the set itself is NAK’d, leave the model alone. If the first read is already `val 2`, skip the set.
-
-Leave the time-pulse rate, polarity, and enable bits as they are. The factory pulse is 1 Hz on a rising edge, aligned to UTC, which is what chrony’s PPS source expects.
+Leave the time-pulse rate, polarity, and enable bits as they are. The factory pulse is 1 Hz on a rising edge, aligned to UTC, which is what chrony’s PPS source expects. The script does not touch those items.
 
 ### Antenna cable delay
 
@@ -442,24 +430,13 @@ For a different cable, nanoseconds are length in meters × 3.336 ÷ velocity fac
 
 At GPS L1 the same LMR-200 sheet is 42.4 dB per 100 m at 1500 MHz, so this 10 m run drops a bit over 4 dB. That is a normal loss for an active antenna. The NEO-M9N operating table also caps external gain at the RF input at 30 dB. The cable accounts for about 4 dB of that budget. The helix LNA gain is not on the listing, so the remaining headroom is unknown. A fix that is strong outdoors and still will not lock, or a C/N0 that sits pinned at the top of the scale, is the sign to look at that gain. There is no `ubxtool` key for it.
 
-This Pi timestamps the pulse in software, and that path is microseconds (see the README). Forty nanoseconds will not show up in `chronyc sourcestats`. The value is still the right one to store, and the PPS `refclock` line stays without an `offset` so the 40 ns is applied once. Read the item first:
+This Pi timestamps the pulse in software, and that path is microseconds (see the README). Forty nanoseconds will not show up in `chronyc sourcestats`. The value is still the right one to store, and the PPS `refclock` line stays without an `offset` so the 40 ns is applied once.
 
-```bash
-ubxtool -g CFG-TP-ANT_CABLEDELAY,0
-```
-
-A value of 50 is the factory default. Write 40, then confirm the flash layer (layer 2):
-
-```bash
-ubxtool -z CFG-TP-ANT_CABLEDELAY,40
-ubxtool -g CFG-TP-ANT_CABLEDELAY,2
-```
-
-The flash read should show `val 40`. If the read is NAK’d, leave the pulse configuration alone. There is no `ts2phc` correction to fall back on. This Pi has no NIC hardware clock.
+The script writes `CFG-TP-ANT_CABLEDELAY,40` the same way it writes the dynamic model, then requires `val 40` from RAM, battery-backed RAM, and flash. A value of 50 on a read is still the factory default, which means the write did not land. If the write or the flash read is NAK’d, leave the pulse configuration alone. There is no `ts2phc` correction to fall back on. This Pi has no NIC hardware clock.
 
 ### Baud rate
 
-The receiver and gpsd are on 38400, and that is a working link. Four constellations at the default NMEA set can crowd it. time-pi recommends 115200. Change it when `cgps` shows gaps or checksum errors while `ppstest` stays clean. On this module class, `ubxtool -p SAVE` with no protocol version did not survive reboot, and `ubxtool -c SAVE -f devFlash` failed because `devFlash` is not a save target. The sequence that was still 115200 after a power cycle:
+The script does not change the baud rate, and it does not cold-boot the receiver. The receiver and gpsd are on 38400, and that is a working link. Four constellations at the default NMEA set can crowd it. time-pi recommends 115200. Change it when `cgps` shows gaps or checksum errors while `ppstest` stays clean. On this module class, `ubxtool -p SAVE` with no protocol version did not survive reboot, and `ubxtool -c SAVE -f devFlash` failed because `devFlash` is not a save target. The sequence that was still 115200 after a power cycle:
 
 ```bash
 ubxtool -S 115200
@@ -492,7 +469,7 @@ ubxtool -P 29.20 -z CFG-TMODE-SVIN_ACC_LIMIT,10000
 ubxtool -P 29.20 -z CFG-TMODE-MODE,1
 ```
 
-and the later fixed-position writes of `CFG-TMODE-ECEF_*` and `CFG-TMODE-MODE,2`. Those are survey-in and fixed TIME mode on a ZED-F9T. Protocol 29.20 is that receiver’s `PROTVER`. A wrong fixed position gives wrong time, and the warning in that README is the reason to leave the block unused here. Stationary mode above is the setting this module documents for a fixed timing antenna.
+and the later fixed-position writes of `CFG-TMODE-ECEF_*` and `CFG-TMODE-MODE,2`. Those are survey-in and fixed TIME mode on a ZED-F9T. Protocol 29.20 is that receiver’s `PROTVER`. A wrong fixed position gives wrong time, and the warning in that README is the reason to leave the block unused here. The script does not send it. Stationary mode above is the setting this module documents for a fixed timing antenna.
 
 chronytop, time-status, the helper scripts, and `tempcomp` are still described in the README and are not steps yet.
 

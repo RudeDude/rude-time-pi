@@ -1,6 +1,6 @@
 # Rude Time Pi
 
-> **Online, not finished.** The wiring matches the diagrams, gpsd and chrony are installed, and the PPS and NMEA sources have been tested. The five GPS jumper pins are only friction-fit in the through-holes. They conduct, and they still need to be soldered. The receiver commands and the kernel attempt are written in [SETUP.md](SETUP.md) and have not been run. The monitoring tools, the helper scripts, and temperature compensation below are not done yet. Expect this file and SETUP.md to change as those are tried.
+> **Online, not finished.** The wiring matches the diagrams, gpsd and chrony are installed, and the PPS and NMEA sources have been tested. The five GPS jumper pins are only friction-fit in the through-holes. They conduct, and they still need to be soldered. The receiver pass is [scripts/ubx-receiver-setup.py](scripts/ubx-receiver-setup.py), described in [SETUP.md](SETUP.md), and it has not been confirmed on this Pi. The kernel attempt is written there too and has not been applied. The monitoring tools, the helper scripts, and temperature compensation below are not done yet. Expect this file and SETUP.md to change as those are tried.
 
 A Raspberry Pi 3 Model B stratum 1 NTP server. A u-blox NEO-M9N supplies GPS time and a once-per-second pulse. A DS3231 keeps time while the satellites and the network are both unavailable, and across a power cut.
 
@@ -98,7 +98,7 @@ Raspberry Pi OS Lite, chrony, and gpsd. No Ansible, no linuxptp, and no second t
 
 ### Receiver settings
 
-`ubxtool` (from `gpsd-clients`) talks to the NEO-M9N through the running gpsd. This module is protocol 32.01, so the shell exports `UBXOPTS="-P 32.01"` before those commands. The steps are in [SETUP.md](SETUP.md) section 10:
+`ubxtool` (from `gpsd-clients`) talks to the NEO-M9N through the running gpsd. This module is protocol 32.01. [scripts/ubx-receiver-setup.py](scripts/ubx-receiver-setup.py) runs the writes with `-P 32.01` and prints only the checks. The steps are in [SETUP.md](SETUP.md) section 10:
 
 - Stationary dynamic model (`CFG-NAVSPG-DYNMODEL` set to 2). The NEO-M9N integration manual calls that the model for a timing antenna that does not move. The factory model is portable. time-pi does not set this item. On the ZED-F9T it surveys the antenna into TIME mode instead, and this SPG firmware has no such mode.
 - Antenna cable delay (`CFG-TP-ANT_CABLEDELAY` set to 40). That is 32.8 ft of BMR200, using the LMR-200 time delay of 1.22 ns/ft. The SPG 4.04 default is 50 ns. The helix listing publishes no LNA group delay, so none is added. The PPS line in chrony gets no matching offset. time-pi’s 82 ns example is 20 m of H155 on a ZED-F9T.
