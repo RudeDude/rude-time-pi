@@ -1,0 +1,369 @@
+# Setup
+
+Build the time server described in [README.md](README.md). Do the board sections with the Pi unplugged. Do the software section after it boots.
+
+The PDFs behind the pin and voltage choices are in [hardware-docs/](hardware-docs/). Where a board is silkscreened, trust the printed name if it disagrees with a counted pin.
+
+## Parts for this build
+
+- Raspberry Pi 3 Model B v1.2, already running Raspberry Pi OS Lite (64-bit), powered by its micro-USB socket.
+- SparkFun NEO-M9N SMA breakout, GPS-17285.
+- One DS3231 module (the common board with the AT24C32 EEPROM and a coin-cell holder) and a CR2032.
+- An L1 active GPS antenna with an SMA plug, happy with about 3.3 V antenna bias and less than 50 mA. The NEO-M9N datasheet covers L1 only. A multi-band antenna is fine if it will run from that bias. The module does not use L2.
+- Female-to-female jumper wires, or a soldered harness. Keep the PPS wire short. If it has to run more than a few inches, twist it with the GPS ground wire.
+
+Leave the second DS3231 unwired.
+
+## 1. DS3231 module
+
+The Maxim datasheet is the chip. This module adds the EEPROM, the coin cell, and pull-up resistors from SDA and SCL to whatever you connect to `VCC`.
+
+1. Fit the CR2032 with the positive face up. Without it the clock dies when the Pi loses power, which removes the holdover this board is here for.
+2. Find the silkscreen: `VCC`, `GND`, `SDA`, `SCL`. Leave `SQW` and `32K` unconnected. `SQW` can be a 1 Hz square wave, but that edge is not aligned to UTC, and it must not be tied to the GPS pulse pin.
+3. Power this module from the Pi's 3.3 V pin later, not from 5 V. The chip accepts 2.3 V to 5.5 V, but its high level tracks `VCC`. At 5 V the on-board pull-ups put about 5 V on the Pi's I2C pins. The Pi 3 GPIO bank is 3.3 V.
+4. Do not bridge `A0`, `A1`, or `A2`. Those pads move the EEPROM (normally `0x57`), not the RTC. The RTC address is fixed at `1101000`, which is `0x68`.
+
+## 2. SparkFun NEO-M9N
+
+Schematic: `hardware-docs/SparkFun_GPS_NEO_M9N_SMA_scgematic.pdf`, rev 1.0. Module datasheet: `hardware-docs/NEO-M9N-00B_DataSheet_UBX-19014285.pdf`.
+
+The board has two headers that matter:
+
+- **J1**, 7 pins. Power and serial.
+- **JP15**, 4 pins. The pulse.
+
+Pin numbers below are the schematic netlist. The square pad is pin 1. The silkscreen names are the ones to match with the wire.
+
+### J1
+
+| Pin | Name on the schematic | Use |
+| --- | --- | --- |
+| 1 | `GND` | Wire to the Pi |
+| 2 | `5V` | Wire to the Pi. Do not feed this more than 6 V |
+| 3 | `3.3V` | Leave open. This is the regulator output |
+| 4 | `SDA` / `CS` | Leave open |
+| 5 | `RXI` / `SDI` | Wire to the Pi's TXD. This pin is an input to the GPS |
+| 6 | `TXO` / `SDO` | Wire to the Pi's RXD. This pin is an output from the GPS |
+| 7 | `SCL` / `SCK` | Leave open |
+
+### JP15
+
+| Pin | Name | Use |
+| --- | --- | --- |
+| 1 | `INT` | Leave open |
+| 2 | `SAFE` | Leave open |
+| 3 | `RESET` | Leave open |
+| 4 | `PPS` | Wire to the Pi. 3.3 V time pulse, default 1 Hz |
+
+### Before it is wired
+
+1. Solder the J1 and JP15 headers if they are still loose in the bag. SparkFun ships many of these unsoldered.
+2. Look at the back of the board. Leave the SPI jumper **open**. Closing it grounds `D_SEL` and replaces UART and I2C with SPI, and the serial link in this build stops working. Factory state is open, with `D_SEL` pulled up to 3.3 V.
+3. Leave the I2C pull-up jumper and the LED jumpers in their factory state. The power LED and the PPS LED are the quick health check.
+4. Do not plug in USB-C. USB VBUS and J1 pin 2 are the same 5 V net. Using both lets two supplies fight.
+5. Do not plug in a Qwiic cable. Those connectors are 3.3 V, ground, SDA, and SCL. They have no pulse, and this build does not talk to the receiver over I2C. The module's I2C port is Fast-mode only (the datasheet says Standard-mode 100 kHz is not supported), and the Pi's I2C bus stays at 100 kHz for the DS3231. The printed 7-bit address is `0x42`, which would not collide with `0x68`, but gpsd on the Pi wants a serial port.
+6. Screw the antenna onto the SMA jack before the first power-up, and put the antenna where it can see sky. A first fix from a cold start is on the order of 24 to 29 seconds outdoors, and can be much longer indoors or with a blocked view. The PPS LED blinks only after the receiver has a time solution. The small cell on the board is a hot-start backup for the receiver, not the holdover clock. The hookup guide says a full charge of that cell takes about 48 hours of powered operation.
+
+## 3. Raspberry Pi 3, wiring
+
+Schematic: `hardware-docs/RP-008340-DS-1-raspberry-pi-3-b-reduced-schematics.pdf`. Pin 1 is the pin with the square solder pad, at the header end nearest the SD card.
+
+Unplug the Pi. Connect only these nine wires.
+
+| Signal | Board pin | Pi physical pin | Pi function |
+| --- | --- | --- | --- |
+| RTC power | DS3231 `VCC` | 1 | 3.3 V |
+| RTC ground | DS3231 `GND` | 6 | GND |
+| RTC data | DS3231 `SDA` | 3 | GPIO 2, SDA1 |
+| RTC clock | DS3231 `SCL` | 5 | GPIO 3, SCL1 |
+| GPS power | GPS J1 pin 2, `5V` | 2 | 5 V |
+| GPS ground | GPS J1 pin 1, `GND` | 9 | GND |
+| GPS transmit | GPS J1 pin 6, `TXO` | 10 | GPIO 15, RXD |
+| GPS receive | GPS J1 pin 5, `RXI` | 8 | GPIO 14, TXD |
+| GPS pulse | GPS JP15 pin 4, `PPS` | 7 | GPIO 4 |
+
+TX and RX cross. `TXO` is the GPS talking. It goes to the Pi's receive pin.
+
+```text
+Pi header, pin 1 nearest the SD card
+
+            outer row                     inner row
+  3.3 V   1  * DS3231 VCC     *  2   5 V     GPS J1 pin 2
+  SDA     3  * DS3231 SDA     *  4   5 V
+  SCL     5  * DS3231 SCL     *  6   GND     DS3231 GND
+  GPIO 4  7  * GPS PPS        *  8   GPIO 14 GPS RXI, J1 pin 5
+  GND     9  * GPS GND        * 10   GPIO 15 GPS TXO, J1 pin 6
+```
+
+Check this list before you apply power:
+
+- GPS `3.3V` (J1 pin 3) is not connected to the Pi.
+- GPS `SDA` and `SCL` are not connected.
+- GPS USB-C is empty.
+- DS3231 `VCC` is on pin 1, not on pin 2 or pin 4.
+- DS3231 `SQW` and `32K` are open.
+- Nothing is plugged into pins 27 or 28. Those are the HAT ID EEPROM pins.
+- The antenna is on the SMA jack.
+
+Then power the Pi from its micro-USB port as usual. The red LED on the GPS board should light. The PPS LED stays dark until there is a fix.
+
+## 4. Pi boot configuration
+
+Current Raspberry Pi OS keeps boot files in `/boot/firmware/`. If that directory does not exist, the same files are in `/boot/`.
+
+On a Pi 3 the Bluetooth modem owns the real UART, and the mini-UART presented on pins 8 and 10 changes its baud rate when the core clock changes. Disable Bluetooth so pins 8 and 10 get the PL011 UART (`/dev/ttyAMA0`). The GPS datasheet allows only about ±2.5% baud error on receive. The mini-UART is a poor fit.
+
+1. Run `sudo raspi-config`.
+2. Open **Interface Options**, then **Serial Port**.
+3. Answer **No** to a login shell on the serial port.
+4. Answer **Yes** to enabling the serial hardware.
+5. Finish and do not reboot yet if it offers to.
+
+Edit the boot config:
+
+```bash
+sudo nano /boot/firmware/config.txt
+```
+
+Leave any existing `decode_MPG2` and `decode_WVC1` lines as they are. At the end of the file, add:
+
+```text
+dtparam=i2c_arm=on
+dtoverlay=i2c-rtc,ds3231
+
+enable_uart=1
+dtoverlay=disable-bt
+
+dtoverlay=pps-gpio,gpiopin=4
+```
+
+Confirm the serial console is gone. `cmdline.txt` must remain a single line.
+
+```bash
+grep console=serial /boot/firmware/cmdline.txt
+```
+
+If that prints `console=serial0,115200` or `console=ttyAMA0,115200`, delete that one token and save. Do not break the line into two lines.
+
+Reboot:
+
+```bash
+sudo reboot
+```
+
+## 5. Packages
+
+systemd-timesyncd is the default clock sync on Raspberry Pi OS. fake-hwclock restores a file timestamp at boot and can step on the DS3231. Remove both from the time path, then install gpsd, chrony, and the test tools.
+
+```bash
+sudo apt update
+sudo apt install -y gpsd gpsd-clients chrony pps-tools i2c-tools
+sudo apt remove -y fake-hwclock
+sudo systemctl disable --now systemd-timesyncd
+sudo systemctl disable --now hciuart
+sudo systemctl disable --now bluetooth
+```
+
+Ignore "unit not found" for `hciuart` or `bluetooth`. Some Lite images do not ship those units. `disable-bt` in `config.txt` is the part that frees the UART.
+
+## 6. Check the hardware before configuring chrony
+
+### Real-time clock
+
+```bash
+sudo i2cdetect -y 1
+```
+
+Expect `UU` at address `0x68`. That means the kernel owns the DS3231. Expect `57` at `0x57`, which is the EEPROM. Ignore it.
+
+```bash
+timedatectl
+sudo hwclock --verbose
+```
+
+`timedatectl` should list an RTC. The time will be wrong until the GPS or the network has set the system clock and chrony has copied it back. That copy happens in the chrony section below.
+
+If `0x68` shows `68` instead of `UU`, the overlay did not bind. Check `dmesg | grep -i rtc` and the `dtoverlay=i2c-rtc,ds3231` line.
+
+### UART
+
+```bash
+ls -l /dev/serial0 /dev/ttyAMA0
+```
+
+`/dev/serial0` should point at `ttyAMA0`. If it points at `ttyS0`, `disable-bt` did not take effect. Stop here and fix that before continuing. The mini-UART will corrupt the GPS stream.
+
+With the antenna able to see sky:
+
+```bash
+sudo stty -F /dev/ttyAMA0 38400 raw -echo
+sudo timeout 5 cat /dev/ttyAMA0
+```
+
+You want readable NMEA sentences, for example lines starting with `$GNGGA` or `$GNRMC`. The receiver defaults to 38400 baud, 8N1, NMEA only. A fix is not required for some of those sentences, but a position fix is required before the PPS LED blinks.
+
+Garbage characters mean the baud rate or the TX/RX wiring is wrong. Silence means TX/RX is swapped, the ground is missing, or the SPI jumper got closed.
+
+### Pulse
+
+Once the PPS LED on the GPS board is blinking:
+
+```bash
+sudo ppstest /dev/pps0
+```
+
+A working pulse prints a new line about once a second, with a sequence number that increases. `connection timed out` means GPIO 4 is not seeing the edge. Check the PPS wire, JP15 pin 4, and `dtoverlay=pps-gpio,gpiopin=4`.
+
+No blink from the PPS LED means no satellite time yet. Move the antenna. Do not continue to chrony until both NMEA and `ppstest` work. Chrony cannot invent a fix.
+
+## 7. gpsd
+
+gpsd reads the serial port and hands the time of the sentence to chrony. It does not open `/dev/pps0`. Chrony timestamps that pulse itself.
+
+Edit `/etc/default/gpsd`:
+
+```bash
+sudo nano /etc/default/gpsd
+```
+
+Set it to:
+
+```text
+START_DAEMON="true"
+DEVICES="/dev/ttyAMA0"
+GPSD_OPTIONS="-n"
+USBAUTO="false"
+```
+
+`-n` makes gpsd open the receiver at startup instead of waiting for a client. `USBAUTO="false"` keeps it off the empty USB port.
+
+Debian and Raspberry Pi OS also ship a socket unit that starts gpsd only when something connects, and that path drops `-n`. Turn the socket off and run the service directly. Chrony has to be up first so its socket exists when gpsd starts.
+
+```bash
+sudo mkdir -p /etc/systemd/system/gpsd.service.d
+sudo tee /etc/systemd/system/gpsd.service.d/after-chrony.conf >/dev/null <<'EOF'
+[Unit]
+After=chrony.service
+Wants=chrony.service
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl disable --now gpsd.socket
+sudo systemctl enable --now gpsd.service
+```
+
+Check it:
+
+```bash
+cgps -s
+```
+
+You want a 3D fix, a mode of 3, and NMEA or u-blox sentences updating. `cgps` talks to gpsd, so this also proves the daemon is running. Leave it with Ctrl-C.
+
+If `cgps` is silent while `cat /dev/ttyAMA0` showed NMEA, gpsd is not opening the port. Check `systemctl status gpsd` and `/etc/default/gpsd`.
+
+## 8. chrony
+
+Chrony is the only time daemon. It prefers the GPS pulse, falls back to the Debian NTP pool, and keeps serving time from the local oscillator when both are gone.
+
+Raspberry Pi OS puts the config in `/etc/chrony/chrony.conf`. Edit it. Do not delete the whole file. Apply these changes:
+
+1. Comment out `sourcedir /run/chrony-dhcp` if it is present. DHCP can inject an NTP server that chrony will follow instead of the GPS. This is the same class of problem called out in the time-pi notes.
+2. Leave one `pool` line so the network is the fallback. The default is fine:
+
+   ```text
+   pool 2.debian.pool.ntp.org iburst maxsources 4
+   ```
+
+3. Add the two reference clocks and the holdover line. `NMEA` is `noselect` on purpose. It numbers the PPS second and must not discipline the clock. `prefer` keeps the pool from beating a locked pulse.
+
+   ```text
+   refclock SOCK /run/chrony.ttyAMA0.sock refid NMEA noselect precision 1e-1 offset 0.125
+   refclock PPS /dev/pps0 refid PPS lock NMEA poll 3 precision 1e-7 prefer
+
+   # Used only when the pulse and the pool are both unreachable.
+   local stratum 10
+   ```
+
+4. Keep, or add, these lines. `rtcsync` copies the system clock into the DS3231 about every 11 minutes, which is how the battery clock tracks GPS time:
+
+   ```text
+   driftfile /var/lib/chrony/chrony.drift
+   makestep 1.0 3
+   rtcsync
+   leapsectz right/UTC
+   ```
+
+5. If other machines on your LAN should use this Pi, add their subnet. Do not open UDP port 123 to the internet unless you intend to run a public server.
+
+   ```text
+   allow 192.168.1.0/24
+   ```
+
+Restart, in order:
+
+```bash
+sudo systemctl restart chrony
+sudo systemctl restart gpsd
+```
+
+Wait a few minutes with the PPS LED blinking, then:
+
+```bash
+chronyc sources -v
+chronyc tracking
+```
+
+What you want in `sources`:
+
+- `PPS` with a `*` in front of it once chrony has accepted the pulse. That is the selected source. Reach should climb toward `377`.
+- `NMEA` with a `?` or similar, not a `*`. It is information for the pulse, not a selected clock.
+- One or more pool servers with a `+` or `-`. They are backups.
+
+`tracking` should show a reference ID of `PPS` and a system time offset that settles well under a millisecond. The stratum of this server, as seen by a client, is 1 while PPS is selected.
+
+Then confirm the RTC was set from that clock:
+
+```bash
+sudo hwclock --verbose
+timedatectl
+```
+
+The RTC time and the system time should agree within about a second. `rtcsync` keeps them that way afterward. You can force one copy with `sudo hwclock --systohc` if you do not want to wait.
+
+### If PPS never becomes the selected source
+
+- `chronyc sources` has no `PPS` line: `/dev/pps0` is missing, or chrony could not open it. Recheck `ppstest` and the `refclock PPS` line.
+- `NMEA` is missing and PPS stays unusable: gpsd did not connect to `/run/chrony.ttyAMA0.sock`. Confirm the device in `/etc/default/gpsd` is `/dev/ttyAMA0` (the socket name is the basename of that path), that `gpsd.socket` is disabled, and that `gpsd.service` starts after `chrony.service`. Then restart chrony, then gpsd.
+- Pool servers are selected (`*`) while the PPS LED is blinking: the pulse is not locked to a valid NMEA second yet, or `prefer` was left off the PPS line. Give it a few minutes after a fresh fix. The receiver needs a real fix, not just power.
+- `NMEA` is selected: remove any missing `noselect` on that `refclock` line and restart chrony.
+
+## 9. What the three operating cases look like
+
+| Situation | What chrony selects | What a client sees |
+| --- | --- | --- |
+| PPS LED blinking, NMEA valid | `PPS` | Stratum 1 |
+| No fix, network up | a pool server | Stratum 2 or 3 |
+| No fix, network down, Pi stays up | `local` | Stratum 10, drifting with the Pi's oscillator and the saved drift file |
+| Power was off | kernel reads the DS3231 at boot, then the rows above apply | Time is only as fresh as the last `rtcsync` before power-off, plus about ±2 ppm afterward |
+
+The DS3231 is the clock for the third case's next boot, and for any boot that happens with no network and no sky. It is not in the steering loop while the Pi is running. That is a limit of this part, not a configuration miss. Its time registers step in whole seconds, and nothing in this build disciplines its crystal.
+
+## 10. Optional later tweaks
+
+Do these only after section 8 is healthy.
+
+**Baud rate.** Four constellations at the default NMEA set can crowd a 38400 baud link. If `cgps` shows gaps or checksum errors while `ppstest` is clean, raise the link to 115200. `ubxtool` comes with `gpsd-clients`. The protocol version is on the `PROTVER` line of `-p MON-VER`.
+
+```bash
+ubxtool -p MON-VER
+export UBXOPTS="-P 32.01"          # use the PROTVER you actually saw
+ubxtool -S 115200
+ubxtool -p SAVE
+```
+
+gpsd will follow the new rate on its next start. There is no baud setting to add to `config.txt`.
+
+**Serving the LAN.** Point other machines at this Pi with `iburst`, and keep at least one other NTP server in their configs so they are not stuck if this Pi is down.
+
+**Drift across a long outage.** Chrony's drift file is the holdover while the Pi stays powered. The DS3231 is the holdover across power loss. Neither one matches the GPS pulse. A longer outage means a larger error, on the order of a tenth of a second per day for the RTC at room temperature (±2 ppm from 0 °C to +40 °C).

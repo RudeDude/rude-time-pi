@@ -1,0 +1,87 @@
+# Rude Time Pi
+
+A Raspberry Pi 3 Model B stratum 1 NTP server. A u-blox NEO-M9N supplies GPS time and a once-per-second pulse. A DS3231 keeps time while the satellites and the network are both unavailable, and across a power cut.
+
+This project follows the GPS-plus-chrony idea in [Jeff Geerling's time-pi](https://github.com/geerlingguy/time-pi). It does not copy that repository's hardware or its install method.
+
+## What this is, and what it is not
+
+time-pi is Jeff Geerling's stratum 1 server. His build is a Raspberry Pi 5, a timing-grade u-blox ZED-F9T on a TimeHAT, and an Intel i226 NIC. The playbook in that repo configures gpsd, chrony, and Linux PTP, and it installs a patched Intel driver so the NIC can timestamp the GPS pulse. That path is for nanosecond PTP on a LAN.
+
+This Pi cannot do that. It is a Raspberry Pi 3 Model B v1.2. Its Ethernet controller sits behind USB and has no hardware clock to timestamp packets. PTP is out of scope, and so is Ansible. The part worth reproducing is the time source:
+
+- The GPS pulse is the reference.
+- The GPS serial stream tells chrony which second that pulse belongs to.
+- Internet NTP is the fallback when the receiver has no fix.
+- A battery-backed clock holds the time when both of those are gone, and when the power has been off.
+
+With a satellite fix, the system clock should land in the microsecond range. The NEO-M9N pulse itself is specified at 30 ns RMS (99% within 60 ns). The Pi's interrupt path is what widens that to microseconds. That is still a normal stratum 1 NTP server. It is not a PTP grandmaster.
+
+## Hardware
+
+| Role | Part |
+| --- | --- |
+| Computer | Raspberry Pi 3 Model B v1.2, Raspberry Pi OS Lite (64-bit) |
+| GNSS | SparkFun GPS Breakout NEO-M9N, SMA, Qwiic (GPS-17285) |
+| Holdover clock | One DS3231 module with AT24C32 EEPROM and a CR2032 |
+| Antenna | External L1 active antenna on the SMA jack, 3.3 V bias |
+
+A second DS3231 is on hand and stays in the box. Its I2C address is fixed at `0x68` (datasheet slave address `1101000`). The `A0`–`A2` pads on the module change only the EEPROM address, not the clock. Two of them on the same bus will answer at once. Averaging two free-running chips would not move the system clock anyway. Chrony uses one reference at a time, and the GPS pulse is already far tighter than a ±2 ppm RTC.
+
+The codec license lines already in `config.txt` (`decode_MPG2`, `decode_WVC1`) stay. They are unrelated to timekeeping.
+
+## How time moves
+
+```text
+satellites
+    |
+    v
+NEO-M9N ---- UART, 38400 8N1 ----> gpsd ----> chrony ----> system clock ----> NTP clients
+    |                                 (which second)
+    +---- PPS, GPIO 4 ---------------> chrony
+                                          |
+                                          +---- writes the DS3231 while locked
+                                          |
+DS3231 -- I2C --> kernel RTC -------------+  (boot time, and holdover across power loss)
+```
+
+Chrony picks a source in this order:
+
+1. **PPS**, while the receiver has a fix and the pulse is present. The server is stratum 1. The serial time is only used to number the second. It is not allowed to steer the clock.
+2. **Pool NTP**, when the receiver has no fix but the network is up.
+3. **Local clock**, when the pulse and the pool are both gone. Chrony keeps serving time from its drift estimate at stratum 10. The DS3231 does not steer the running clock. Its registers resolve to one second, and its square-wave output is not aligned to UTC.
+
+On the next boot the kernel reads the DS3231, then chrony takes over again.
+
+## Wiring, short version
+
+Power the Pi off before connecting anything. Full steps, checks, and the software configuration are in [SETUP.md](SETUP.md).
+
+| From | To Raspberry Pi 3 |
+| --- | --- |
+| GPS J1 pin 2, `5V` | pin 2, 5 V |
+| GPS J1 pin 1, `GND` | pin 9, GND |
+| GPS J1 pin 6, `TXO` | pin 10, GPIO 15, RXD |
+| GPS J1 pin 5, `RXI` | pin 8, GPIO 14, TXD |
+| GPS JP15 pin 4, `PPS` | pin 7, GPIO 4 |
+| DS3231 `VCC` | pin 1, 3.3 V |
+| DS3231 `GND` | pin 6, GND |
+| DS3231 `SDA` | pin 3, GPIO 2 |
+| DS3231 `SCL` | pin 5, GPIO 3 |
+
+Do not use the GPS USB-C port, the Qwiic connectors, or the GPS I2C pins. Do not power the DS3231 from 5 V. Leave the second DS3231 unconnected.
+
+## What the hardware docs confirmed
+
+The PDFs in [hardware-docs/](hardware-docs/) were checked against this plan. Nothing in them overturns it. A few details are easy to get wrong from the product pages alone:
+
+- `SparkFun_GPS_NEO_M9N_SMA_scgematic.pdf` (SparkFun rev 1.0). The module runs at 3.3 V. The `5V` header pin and USB VBUS share one net, and an on-board regulator makes 3.3 V from that. Power comes from the Pi's 5 V pin only. The `3.3V` header pin is the regulator output, so it stays open. `D_SEL` is pulled up, which selects UART plus I2C. Closing the SPI jumper grounds `D_SEL` and turns the UART pins into SPI. The 7-bit I2C address printed on the sheet is `0x42`.
+- `NEO-M9N-00B_DataSheet_UBX-19014285.pdf`. UART default is 38400 baud, 8 data bits, no parity, 1 stop bit, NMEA out. `TXD` is the module output and `RXD` is the module input. All module I/O is referenced to VCC, which this board sets to 3.3 V, so the pulse and the serial lines can go straight to the Pi. The I2C port is Fast-mode only and does not claim Standard-mode 100 kHz compatibility. That is another reason to leave it off the Pi's I2C bus, which runs at 100 kHz for the RTC. The receiver is an L1 standard-precision part. The schematic's note about an L1/L2 antenna is broader than this module.
+- `ds3231-maxim-datasheet.pdf`. Supply is 2.3 V to 5.5 V, typical 3.3 V. Accuracy is ±2 ppm from 0 °C to +40 °C. Slave address is `1101000`. The datasheet is the chip. The module adds an AT24C32 EEPROM, which shows up near `0x57` and is not used.
+- `RP-008340-DS-1-raspberry-pi-3-b-reduced-schematics.pdf`. Header pins 2 and 4 are the 5 V input rail. The 3.3 V rail feeds the GPIO bank. GPIO 2 and GPIO 3 are SDA1 and SCL1 with pull-ups to 3.3 V. GPIO 14 and GPIO 15 are the UART. GPIO 4 is free and is the PPS input. A 5 V pull-up on SDA or SCL, which is what these RTC modules do when powered from 5 V, is outside that GPIO bank.
+
+## Software
+
+Raspberry Pi OS Lite, chrony, and gpsd. No Ansible, no linuxptp, and no extra time daemon. systemd-timesyncd and fake-hwclock are turned off so they cannot fight chrony or overwrite the DS3231.
+
+[SETUP.md](SETUP.md) is the build procedure: prepare each board, wire it, then install and check the software.
