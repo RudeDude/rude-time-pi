@@ -2,6 +2,8 @@
 
 Build the time server described in [README.md](README.md). Do the board sections with the Pi unplugged. Do the software section after it boots.
 
+The README lists work that is not in this file yet: the foam wrap, `ubxtool` stationary mode and the other receiver tweaks, chronytop, the time-status page, the helper scripts, and chrony `tempcomp` if the Pi's own clock is still in use after the DS3231 is installed. Those steps get written here after they have been tried.
+
 The PDFs behind the pin and voltage choices are in [hardware-docs/](hardware-docs/). Where a board is silkscreened, trust the printed name if it disagrees with a counted pin.
 
 ## Parts for this build
@@ -22,6 +24,7 @@ The Maxim datasheet is the chip. This module adds the EEPROM, the coin cell, and
 2. Find the silkscreen: `VCC`, `GND`, `SDA`, `SCL`. Leave `SQW` and `32K` unconnected. `SQW` can be a 1 Hz square wave, but that edge is not aligned to UTC, and it must not be tied to the GPS pulse pin.
 3. Power this module from the Pi's 3.3 V pin later, not from 5 V. The chip accepts 2.3 V to 5.5 V, but its high level tracks `VCC`. At 5 V the on-board pull-ups put about 5 V on the Pi's I2C pins. The Pi 3 GPIO bank is 3.3 V.
 4. Do not bridge `A0`, `A1`, or `A2`. Those pads move the EEPROM (normally `0x57`), not the RTC. The RTC address is fixed at `1101000`, which is `0x68`.
+5. After the module is wired and `i2cdetect` shows it, wrap the module in non-conductive foam. Leave the Pi and the GPS board unwrapped. That wrap is for temperature stability and is easy to redo, so it can wait until the clock is known to answer on I2C.
 
 ## 2. SparkFun NEO-M9N
 
@@ -349,9 +352,9 @@ The RTC time and the system time should agree within about a second. `rtcsync` k
 
 The DS3231 is the clock for the third case's next boot, and for any boot that happens with no network and no sky. It is not in the steering loop while the Pi is running. That is a limit of this part, not a configuration miss. Its time registers step in whole seconds, and nothing in this build disciplines its crystal.
 
-## 10. Optional later tweaks
+## 10. Later tweaks
 
-Do these only after section 8 is healthy.
+Do these only after section 8 is healthy. Stationary mode, the other `ubxtool` clock settings, chronytop, time-status, the helper scripts, and `tempcomp` are described in the README and are not repeatable steps yet. The baud change below is the one receiver tweak already spelled out.
 
 **Baud rate.** Four constellations at the default NMEA set can crowd a 38400 baud link. If `cgps` shows gaps or checksum errors while `ppstest` is clean, raise the link to 115200. `ubxtool` comes with `gpsd-clients`. The protocol version is on the `PROTVER` line of `-p MON-VER`.
 

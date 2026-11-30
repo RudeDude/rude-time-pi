@@ -1,5 +1,7 @@
 # Rude Time Pi
 
+> **Not built yet.** This is the plan. Wiring, chrony, gpsd, the receiver settings, and the extra tools below have not been installed and tested on this Pi. Expect this file and [SETUP.md](SETUP.md) to change as the build is attempted, tested, and refined.
+
 A Raspberry Pi 3 Model B stratum 1 NTP server. A u-blox NEO-M9N supplies GPS time and a once-per-second pulse. A DS3231 keeps time while the satellites and the network are both unavailable, and across a power cut.
 
 This project follows the GPS-plus-chrony idea in [Jeff Geerling's time-pi](https://github.com/geerlingguy/time-pi). It does not copy that repository's hardware or its install method.
@@ -28,7 +30,7 @@ With a satellite fix, the system clock should land in the microsecond range. The
 
 A second DS3231 is on hand and stays in the box. Its I2C address is fixed at `0x68` (datasheet slave address `1101000`). The `A0`–`A2` pads on the module change only the EEPROM address, not the clock. Two of them on the same bus will answer at once. Averaging two free-running chips would not move the system clock anyway. Chrony uses one reference at a time, and the GPS pulse is already far tighter than a ±2 ppm RTC.
 
-The codec license lines already in `config.txt` (`decode_MPG2`, `decode_WVC1`) stay. They are unrelated to timekeeping.
+After the module is wired and known good, wrap it in non-conductive foam. The DS3231 already temperature-compensates its own crystal. The foam is there to slow the air temperature around that crystal. Do not use conductive foam, and do not wrap the Pi or the GPS board.
 
 ## How time moves
 
@@ -82,6 +84,32 @@ The PDFs in [hardware-docs/](hardware-docs/) were checked against this plan. Not
 
 ## Software
 
-Raspberry Pi OS Lite, chrony, and gpsd. No Ansible, no linuxptp, and no extra time daemon. systemd-timesyncd and fake-hwclock are turned off so they cannot fight chrony or overwrite the DS3231.
+Raspberry Pi OS Lite, chrony, and gpsd. No Ansible, no linuxptp, and no second time daemon. systemd-timesyncd and fake-hwclock are turned off so they cannot fight chrony or overwrite the DS3231.
 
-[SETUP.md](SETUP.md) is the build procedure: prepare each board, wire it, then install and check the software.
+[SETUP.md](SETUP.md) is the build procedure started so far: prepare each board, wire it, then install gpsd and chrony. The items in this section are part of the plan and are not written up as tested steps yet.
+
+### Receiver settings
+
+`ubxtool` (from `gpsd-clients`) will configure the NEO-M9N after the serial link works. The antenna does not move, so the receiver will be put in stationary mode, and any other u-blox settings that help the pulse will be applied the same way. The exact commands are not fixed until that pass is done on this module.
+
+### Monitoring
+
+Two tools from the time-pi work, installed on their own rather than through that repo's playbook:
+
+- [chronytop](https://github.com/geerlingguy/chronytop) is Jeff Geerling's terminal UI for chrony. It shows sources, tracking, and server stats.
+- [time-status](https://github.com/geerlingguy/time-pi/tree/master/time-status) is the Time Pi status page. Upstream, that page also graphs a NIC hardware clock (`ts2phc` / `phc2sys`). This Pi has no such clock, so the page will be installed for GNSS lock, satellites, and chrony, and the NIC panels will be dropped or left empty when it is actually stood up.
+
+### Helper scripts
+
+[gpsd-and-chrony-helpers](https://github.com/RudeDude/gpsd-and-chrony-helpers) is installed alongside those. The scripts used here:
+
+- `aid-ini.py` and `aid-cache.py` send a position and time hint, and save or restore u-blox aiding data, through gpsd.
+- `chrony-gps.py` reads chrony logs and suggests a `refclock` `offset` and `delay`. It does not edit the config.
+- `chrony-temp.py` fits a chrony `tempcomp` line from the system-clock rate and a temperature sensor.
+- `holdover-estimate.py` estimates how far the clock drifts after GPS and NTP both stop.
+
+### Temperature compensation
+
+Chrony's `tempcomp` directive corrects the system oscillator from a temperature sensor on the Pi. The coefficients will come from `chrony-temp.py`, not from a guess.
+
+The DS3231 becomes the kernel RTC (`/dev/rtc`). `tempcomp` will be added only if the Pi's own clock is still present, and is still the oscillator chrony should correct, after that overlay is loaded. The DS3231 is not compensated by this line. It has its own TCXO, plus the foam wrap above.
