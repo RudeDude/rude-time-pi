@@ -6,6 +6,14 @@ https://github.com/sparkfun/SparkFun_u-blox_GNSS_Arduino_Library -- Some code fr
 https://www.u-blox.com/en/product/neo-m9n-module  -- the GNSS module itself
 https://www.sparkfun.com/qwiic  -- special connector (4-pin jst)
 
+GPS antenna:
+https://www.amazon.com/dp/B0GV4RP75S?ref=ppx_yo2ov_dt_b_fed_asin_title
+Compatible with GPS L1/L2/L5, GLONASS G1/G2, BDS B1/B2a/B2b/B3i, Galileo E1/E5a/E5b satellite systems for comprehensive global positioning coverage; Quadrifilar Helix structure; Built-in low-noise amplifier;
+
+SMS coax cable:
+https://www.amazon.com/dp/B0F993R55F?ref=ppx_yo2ov_dt_b_fed_asin_title&th=1
+SMA male to SMA female 32.8ft, Cable type: BMR200, Impedance: 50 ohm, Low-loss. Industrial-grade materials: Oxygen-free copper core + gold-plated SMA connectors (male to female)
+
 To help with holdover I have two DS3231 chips on hand:
 https://www.amazon.com/dp/B09LLMYBM1?ref=ppx_yo2ov_dt_b_fed_asin_title&th=1 -- Extra RTC/Clock modules
 DS3231 16-pin memory chips - AT24C32 ,extremely accurate I2C real-time clock (RTC), with an integrated temperature-compensated crystal oscillator (TCXO) and crystal. 
