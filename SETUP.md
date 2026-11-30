@@ -12,47 +12,58 @@ The PDFs behind the pin and voltage choices are in [hardware-docs/](hardware-doc
 - SparkFun NEO-M9N SMA breakout, GPS-17285.
 - One DS3231 module (the common board with the AT24C32 EEPROM and a coin-cell holder) and a CR2032.
 - An L1 active GPS antenna with an SMA plug, happy with about 3.3 V antenna bias and less than 50 mA. The NEO-M9N datasheet covers L1 only. A multi-band antenna is fine if it will run from that bias. The module does not use L2.
-- Male breakaway header pins for the GPS through-holes, and female-to-female jumper wires from those pins to the Pi. Keep the PPS wire short. If it has to run more than a few inches, twist it with the GPS ground wire.
+- Male-to-female jumper wires, 8 inches, for the GPS. Solder the male end into the through-hole and plug the female end onto the Pi. Colors: red `5V`, green `GND`, blue `RX/SDI`, purple `TX/SDO`, grey `PPS`. Twist the grey PPS wire with the GPS green ground wire for the run to the Pi.
+- Female-to-female jumper wires, 8 inches, for the DS3231. The module already has male pins. Colors: white `32K`, grey `SQW`, purple `SCL`, blue `SDA`, black `VCC`, green `GND`. The white and grey wires stay attached to the module and are not plugged into the Pi. Green, blue, purple, and grey are also used on the GPS, so match each wire by which board it leaves, not by color alone. The GPS grey wire is the pulse. The RTC grey wire is `SQW` and must not land on a Pi pin.
 
 Leave the second DS3231 unwired.
 
 ## 1. DS3231 module
 
-The Maxim datasheet is the chip. This module adds the EEPROM, the coin cell, and pull-up resistors from SDA and SCL to whatever you connect to `VCC`.
+The Maxim datasheet is the chip. This module adds the EEPROM, the coin cell, a male pin header, and pull-up resistors from SDA and SCL to whatever you connect to `VCC`.
+
+The header is already fitted on the left edge. Top to bottom the silk reads `32K`, `SQW`, `SCL`, `SDA`, `VCC`, `GND`. Use female-to-female jumpers. Do not solder these wires.
+
+| Silk, top to bottom | Wire | Pi pin |
+| --- | --- | --- |
+| `32K` | white | No Pi pin. Leave the free end unconnected |
+| `SQW` | grey | No Pi pin. Leave the free end unconnected. This 1 Hz square wave is not aligned to UTC, and it must not meet the GPS pulse |
+| `SCL` | purple | pin 5, GPIO 3 |
+| `SDA` | blue | pin 3, GPIO 2 |
+| `VCC` | black | pin 1, 3.3 V |
+| `GND` | green | pin 6, GND |
 
 1. Fit the CR2032 with the positive face up. Without it the clock dies when the Pi loses power, which removes the holdover this board is here for.
-2. Find the silkscreen: `VCC`, `GND`, `SDA`, `SCL`. Leave `SQW` and `32K` unconnected. `SQW` can be a 1 Hz square wave, but that edge is not aligned to UTC, and it must not be tied to the GPS pulse pin.
-3. Power this module from the Pi's 3.3 V pin later, not from 5 V. The chip accepts 2.3 V to 5.5 V, but its high level tracks `VCC`. At 5 V the on-board pull-ups put about 5 V on the Pi's I2C pins. The Pi 3 GPIO bank is 3.3 V.
-4. Do not bridge `A0`, `A1`, or `A2`. Those pads move the EEPROM (normally `0x57`), not the RTC. The RTC address is fixed at `1101000`, which is `0x68`.
-5. After the module is wired and `i2cdetect` shows it, wrap the module in non-conductive foam. Leave the Pi and the GPS board unwrapped. That wrap is for temperature stability and is easy to redo, so it can wait until the clock is known to answer on I2C.
+2. Power this module from the Pi's 3.3 V pin, not from 5 V. The black wire is `VCC`. The green wire is `GND`. The chip accepts 2.3 V to 5.5 V, but its high level tracks `VCC`. At 5 V the on-board pull-ups put about 5 V on the Pi's I2C pins. The Pi 3 GPIO bank is 3.3 V.
+3. Do not bridge `A0`, `A1`, or `A2`. Those pads move the EEPROM (normally `0x57`), not the RTC. The RTC address is fixed at `1101000`, which is `0x68`.
+4. After the module is wired and `i2cdetect` shows it, wrap the module in non-conductive foam. Leave the Pi and the GPS board unwrapped. That wrap is for temperature stability and is easy to redo, so it can wait until the clock is known to answer on I2C.
 
 ## 2. SparkFun NEO-M9N
 
 Schematic: `hardware-docs/SparkFun_GPS_NEO_M9N_SMA_scgematic.pdf`, rev 1.0. Module datasheet: `hardware-docs/NEO-M9N-00B_DataSheet_UBX-19014285.pdf`.
 
-The schematic calls the headers `J1` and `JP15`. Those designators are not on the board. Match the silk. The labels are plated through-holes, not a connector that is already on the board. Solder a male header pin into each hole you will use, then push a female jumper onto that pin. There are two rows.
+The schematic calls the headers `J1` and `JP15`. Those designators are not on the board. Match the silk. The labels are plated through-holes, not a connector that is already on the board. Solder the male pin of a male-to-female jumper into each hole that is used. The female end of that wire goes on the Pi. There are two rows.
 
 Left side, top to bottom: `PPS`, `RST`, `SAFE`, `INT`, `GND`, `3V3`, `SDA`, `SCL`.
 
 Right side, top to bottom: `GND`, `5V`, `3V3`, `CS`, `RX/SDI`, `TX/SDO`, `SCK`.
 
-| Silk | Side | Use |
-| --- | --- | --- |
-| `5V` | right, second from the top | Wire to the Pi. Do not feed this pin more than 6 V |
-| `GND` | right, top | Wire to the Pi. The left-side `GND` is the same net |
-| `TX/SDO` | right | Wire to the Pi's RXD. This pin is an output from the GPS |
-| `RX/SDI` | right | Wire to the Pi's TXD. This pin is an input to the GPS |
-| `PPS` | left, top | Wire to the Pi. 3.3 V time pulse, default 1 Hz |
-| `3V3` | both sides | Leave open. Regulator output |
-| `SDA`, `SCL` | left, bottom two | Leave open |
-| `CS`, `SCK` | right | Leave open |
-| `RST`, `SAFE`, `INT` | left | Leave open |
+| Silk | Side | Wire | Use |
+| --- | --- | --- | --- |
+| `5V` | right, second from the top | red | Wire to the Pi. Do not feed this pin more than 6 V |
+| `GND` | right, top | green | Wire to the Pi. The left-side `GND` is the same net |
+| `TX/SDO` | right | purple | Wire to the Pi's RXD. This pin is an output from the GPS |
+| `RX/SDI` | right | blue | Wire to the Pi's TXD. This pin is an input to the GPS |
+| `PPS` | left, top | grey | Wire to the Pi. 3.3 V time pulse, default 1 Hz |
+| `3V3` | both sides | none | Leave open. Regulator output |
+| `SDA`, `SCL` | left, bottom two | none | Leave open |
+| `CS`, `SCK` | right | none | Leave open |
+| `RST`, `SAFE`, `INT` | left | none | Leave open |
 
 The schematic names `TXO` and `RXI` are the silk names `TX/SDO` and `RX/SDI`. `SDA` and `SCL` are the I2C pair on the left. `CS` and `SCK` are the SPI names on the right. None of those four are used.
 
 ### Before it is wired
 
-1. Solder male header pins into the through-holes for `5V`, `GND`, `TX/SDO`, `RX/SDI`, and `PPS`. A full strip in each row is fine and holds up better than five lone pins. Solder on the back of the board. The jumper wires stay removable: female ends on these pins, female ends on the Pi. Do not solder the wires into the holes.
+1. Solder the male pin of each GPS jumper into its through-hole, on the back of the board: red into `5V`, green into the right-side `GND`, purple into `TX/SDO`, blue into `RX/SDI`, and grey into `PPS`. The female ends stay free for the Pi. Do not solder the other holes.
 2. Look at the back of the board. Leave the SPI jumper **open**. Closing it grounds `D_SEL` and replaces UART and I2C with SPI, and the serial link in this build stops working. Factory state is open, with `D_SEL` pulled up to 3.3 V.
 3. Leave the I2C pull-up jumper and the LED jumpers in their factory state. The power LED and the PPS LED are the quick health check.
 4. Do not plug in USB-C. USB VBUS and the right-side `5V` pin are the same net. Using both lets two supplies fight.
@@ -67,27 +78,27 @@ Unplug the Pi. Connect only these nine wires.
 
 | Signal | Board pin | Pi physical pin | Pi function |
 | --- | --- | --- | --- |
-| RTC power | DS3231 `VCC` | 1 | 3.3 V |
-| RTC ground | DS3231 `GND` | 6 | GND |
-| RTC data | DS3231 `SDA` | 3 | GPIO 2, SDA1 |
-| RTC clock | DS3231 `SCL` | 5 | GPIO 3, SCL1 |
-| GPS power | GPS right side, `5V` | 2 | 5 V |
-| GPS ground | GPS right side, `GND` | 9 | GND |
-| GPS transmit | GPS right side, `TX/SDO` | 10 | GPIO 15, RXD |
-| GPS receive | GPS right side, `RX/SDI` | 8 | GPIO 14, TXD |
-| GPS pulse | GPS left side, `PPS` | 7 | GPIO 4 |
+| RTC power | black, DS3231 `VCC` | 1 | 3.3 V |
+| RTC ground | green, DS3231 `GND` | 6 | GND |
+| RTC data | blue, DS3231 `SDA` | 3 | GPIO 2, SDA1 |
+| RTC clock | purple, DS3231 `SCL` | 5 | GPIO 3, SCL1 |
+| GPS power | red, GPS right side `5V` | 2 | 5 V |
+| GPS ground | green, GPS right side `GND` | 9 | GND |
+| GPS transmit | purple, GPS right side `TX/SDO` | 10 | GPIO 15, RXD |
+| GPS receive | blue, GPS right side `RX/SDI` | 8 | GPIO 14, TXD |
+| GPS pulse | grey, GPS left side `PPS` | 7 | GPIO 4 |
 
-TX and RX cross. `TX/SDO` is the GPS talking. It goes to the Pi's receive pin.
+TX and RX cross. The purple wire is the GPS talking. Its female end goes on the Pi's receive pin. The blue wire is the GPS listening. Its female end goes on the Pi's transmit pin.
 
 ```text
 Pi header, pin 1 nearest the SD card
 
-            outer row                     inner row
-  3.3 V   1  * DS3231 VCC     *  2   5 V     GPS 5V
-  SDA     3  * DS3231 SDA     *  4   5 V
-  SCL     5  * DS3231 SCL     *  6   GND     DS3231 GND
-  GPIO 4  7  * GPS PPS        *  8   GPIO 14 GPS RX/SDI
-  GND     9  * GPS GND        * 10   GPIO 15 GPS TX/SDO
+            outer row                         inner row
+  3.3 V   1  * black, RTC VCC      *  2   5 V     red, GPS 5V
+  SDA     3  * blue, RTC SDA       *  4   5 V
+  SCL     5  * purple, RTC SCL     *  6   GND     green, RTC GND
+  GPIO 4  7  * grey, GPS PPS       *  8   GPIO 14 blue, GPS RX/SDI
+  GND     9  * green, GPS GND      * 10   GPIO 15 purple, GPS TX/SDO
 ```
 
 Check this list before you apply power:
@@ -96,8 +107,9 @@ Check this list before you apply power:
 - GPS `SDA`, `SCL`, `CS`, and `SCK` are not connected.
 - GPS `RST`, `SAFE`, and `INT` are not connected.
 - GPS USB-C is empty.
-- DS3231 `VCC` is on pin 1, not on pin 2 or pin 4.
-- DS3231 `SQW` and `32K` are open.
+- The black DS3231 wire is on pin 1 (3.3 V), not on pin 2 or pin 4.
+- The white `32K` wire and the grey `SQW` wire are on the module only. Neither free end is on a Pi pin. The grey wire on Pi pin 7 is the GPS pulse, not `SQW`.
+- The RTC blue and purple wires are on pins 3 and 5. The GPS blue and purple wires are on pins 8 and 10.
 - Nothing is plugged into pins 27 or 28. Those are the HAT ID EEPROM pins.
 - The antenna is on the SMA jack.
 

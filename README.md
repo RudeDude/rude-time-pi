@@ -59,24 +59,26 @@ On the next boot the kernel reads the DS3231, then chrony takes over again.
 
 Power the Pi off before connecting anything. Full steps, checks, and the software configuration are in [SETUP.md](SETUP.md).
 
-The GPS board is labeled in silk, not with the schematic designators `J1` and `JP15`. The labels sit next to through-holes. Solder male header pins into the holes that are used, then run female-to-female jumper wires from those pins to the Pi. Do not solder the jumper wires into the holes. Two rows, top to bottom:
+The GPS board is labeled in silk, not with the schematic designators `J1` and `JP15`. The labels sit next to through-holes. The GPS leads are male-to-female jumper wires. Solder the male pin of each wire into the matching hole, and push the female end onto the Pi. Two rows, top to bottom:
 
 - Left: `PPS`, `RST`, `SAFE`, `INT`, `GND`, `3V3`, `SDA`, `SCL`
 - Right: `GND`, `5V`, `3V3`, `CS`, `RX/SDI`, `TX/SDO`, `SCK`
 
-| From | To Raspberry Pi 3 |
-| --- | --- |
-| GPS right side, `5V` | pin 2, 5 V |
-| GPS right side, `GND` | pin 9, GND |
-| GPS right side, `TX/SDO` | pin 10, GPIO 15, RXD |
-| GPS right side, `RX/SDI` | pin 8, GPIO 14, TXD |
-| GPS left side, `PPS` | pin 7, GPIO 4 |
-| DS3231 `VCC` | pin 1, 3.3 V |
-| DS3231 `GND` | pin 6, GND |
-| DS3231 `SDA` | pin 3, GPIO 2 |
-| DS3231 `SCL` | pin 5, GPIO 3 |
+| From | Wire | To Raspberry Pi 3 |
+| --- | --- | --- |
+| GPS right side, `5V` | red | pin 2, 5 V |
+| GPS right side, `GND` | green | pin 9, GND |
+| GPS right side, `TX/SDO` | purple | pin 10, GPIO 15, RXD |
+| GPS right side, `RX/SDI` | blue | pin 8, GPIO 14, TXD |
+| GPS left side, `PPS` | grey | pin 7, GPIO 4 |
+| DS3231 `VCC` | black | pin 1, 3.3 V |
+| DS3231 `GND` | green | pin 6, GND |
+| DS3231 `SDA` | blue | pin 3, GPIO 2 |
+| DS3231 `SCL` | purple | pin 5, GPIO 3 |
 
-Leave the GPS `3V3` pins, `SDA`, `SCL`, `CS`, `SCK`, `RST`, `SAFE`, and `INT` open. Do not use the GPS USB-C port or the Qwiic connectors. Do not power the DS3231 from 5 V. Leave the second DS3231 unconnected.
+The clock module already has a male pin header on its left edge. Top to bottom the silk reads `32K`, `SQW`, `SCL`, `SDA`, `VCC`, `GND`. All six get female-to-female jumpers, 8 inches, the same length as the GPS leads. White is `32K` and grey is `SQW`. Those two stay on the module only. Do not plug the free ends into the Pi. `SQW` is not aligned to UTC and must not meet the GPS pulse. Green, blue, purple, and grey are each used on both boards, so follow the board end of the wire, not the color alone.
+
+Leave the GPS `3V3` pins, `SDA`, `SCL`, `CS`, `SCK`, `RST`, `SAFE`, and `INT` open. Do not use the GPS USB-C port or the Qwiic connectors. The black DS3231 wire is power and goes to 3.3 V, not to 5 V. Leave the second DS3231 unconnected.
 
 ## What the hardware docs confirmed
 
