@@ -108,7 +108,7 @@ The TIME-mode block in the time-pi README (`CFG-TMODE-*` with `-P 29.20`) stays 
 
 ### PPS scheduling
 
-time-pi's playbook does not set an interrupt priority for the PPS line or for the DS3231. The recipe that exists is in Geerling's TrueTime Pi post: isolate CPU 3, pin the PPS GPIO interrupt to that CPU, and hold the SoC clock with `force_turbo=1`. [SETUP.md](SETUP.md) section 11 writes that as an attempt for this Pi 3. It has not been applied. The Pi 5 fan, the crystal wrap, and the Pi 5 RTC-battery charge line from that post stay out. The DS3231 square-wave pin is not connected, so there is no RTC interrupt to raise. Its I2C traffic stays on the other CPUs.
+time-pi's playbook does not set an interrupt priority for the PPS line or for the DS3231. [SETUP.md](SETUP.md) section 11 tries two runtime changes first: pin the PPS interrupt to CPU 3, and hold the ARM clock with the performance governor. Boot files change only if a trial reduced the PPS jitter. The permanent forms, from Geerling's TrueTime Pi post, are `isolcpus=3` plus that pin reapplied at boot, and `force_turbo=1`. None of this has been applied. The Pi 5 fan, the crystal wrap, and the Pi 5 RTC-battery charge line stay out. The DS3231 square-wave pin is not connected, so there is no RTC interrupt to raise.
 
 ### Monitoring
 
