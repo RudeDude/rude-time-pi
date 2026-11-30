@@ -30,40 +30,32 @@ The Maxim datasheet is the chip. This module adds the EEPROM, the coin cell, and
 
 Schematic: `hardware-docs/SparkFun_GPS_NEO_M9N_SMA_scgematic.pdf`, rev 1.0. Module datasheet: `hardware-docs/NEO-M9N-00B_DataSheet_UBX-19014285.pdf`.
 
-The board has two headers that matter:
+The schematic calls the headers `J1` and `JP15`. Those designators are not on the board. Match the silk. There are two rows.
 
-- **J1**, 7 pins. Power and serial.
-- **JP15**, 4 pins. The pulse.
+Left side, top to bottom: `PPS`, `RST`, `SAFE`, `INT`, `GND`, `3V3`, `SDA`, `SCL`.
 
-Pin numbers below are the schematic netlist. The square pad is pin 1. The silkscreen names are the ones to match with the wire.
+Right side, top to bottom: `GND`, `5V`, `3V3`, `CS`, `RX/SDI`, `TX/SDO`, `SCK`.
 
-### J1
-
-| Pin | Name on the schematic | Use |
+| Silk | Side | Use |
 | --- | --- | --- |
-| 1 | `GND` | Wire to the Pi |
-| 2 | `5V` | Wire to the Pi. Do not feed this more than 6 V |
-| 3 | `3.3V` | Leave open. This is the regulator output |
-| 4 | `SDA` / `CS` | Leave open |
-| 5 | `RXI` / `SDI` | Wire to the Pi's TXD. This pin is an input to the GPS |
-| 6 | `TXO` / `SDO` | Wire to the Pi's RXD. This pin is an output from the GPS |
-| 7 | `SCL` / `SCK` | Leave open |
+| `5V` | right, second from the top | Wire to the Pi. Do not feed this pin more than 6 V |
+| `GND` | right, top | Wire to the Pi. The left-side `GND` is the same net |
+| `TX/SDO` | right | Wire to the Pi's RXD. This pin is an output from the GPS |
+| `RX/SDI` | right | Wire to the Pi's TXD. This pin is an input to the GPS |
+| `PPS` | left, top | Wire to the Pi. 3.3 V time pulse, default 1 Hz |
+| `3V3` | both sides | Leave open. Regulator output |
+| `SDA`, `SCL` | left, bottom two | Leave open |
+| `CS`, `SCK` | right | Leave open |
+| `RST`, `SAFE`, `INT` | left | Leave open |
 
-### JP15
-
-| Pin | Name | Use |
-| --- | --- | --- |
-| 1 | `INT` | Leave open |
-| 2 | `SAFE` | Leave open |
-| 3 | `RESET` | Leave open |
-| 4 | `PPS` | Wire to the Pi. 3.3 V time pulse, default 1 Hz |
+The schematic names `TXO` and `RXI` are the silk names `TX/SDO` and `RX/SDI`. `SDA` and `SCL` are the I2C pair on the left. `CS` and `SCK` are the SPI names on the right. None of those four are used.
 
 ### Before it is wired
 
-1. Solder the J1 and JP15 headers if they are still loose in the bag. SparkFun ships many of these unsoldered.
+1. Solder the two pin rows if the headers are still loose in the bag. SparkFun ships many of these unsoldered.
 2. Look at the back of the board. Leave the SPI jumper **open**. Closing it grounds `D_SEL` and replaces UART and I2C with SPI, and the serial link in this build stops working. Factory state is open, with `D_SEL` pulled up to 3.3 V.
 3. Leave the I2C pull-up jumper and the LED jumpers in their factory state. The power LED and the PPS LED are the quick health check.
-4. Do not plug in USB-C. USB VBUS and J1 pin 2 are the same 5 V net. Using both lets two supplies fight.
+4. Do not plug in USB-C. USB VBUS and the right-side `5V` pin are the same net. Using both lets two supplies fight.
 5. Do not plug in a Qwiic cable. Those connectors are 3.3 V, ground, SDA, and SCL. They have no pulse, and this build does not talk to the receiver over I2C. The module's I2C port is Fast-mode only (the datasheet says Standard-mode 100 kHz is not supported), and the Pi's I2C bus stays at 100 kHz for the DS3231. The printed 7-bit address is `0x42`, which would not collide with `0x68`, but gpsd on the Pi wants a serial port.
 6. Screw the antenna onto the SMA jack before the first power-up, and put the antenna where it can see sky. A first fix from a cold start is on the order of 24 to 29 seconds outdoors, and can be much longer indoors or with a blocked view. The PPS LED blinks only after the receiver has a time solution. The small cell on the board is a hot-start backup for the receiver, not the holdover clock. The hookup guide says a full charge of that cell takes about 48 hours of powered operation.
 
@@ -79,29 +71,30 @@ Unplug the Pi. Connect only these nine wires.
 | RTC ground | DS3231 `GND` | 6 | GND |
 | RTC data | DS3231 `SDA` | 3 | GPIO 2, SDA1 |
 | RTC clock | DS3231 `SCL` | 5 | GPIO 3, SCL1 |
-| GPS power | GPS J1 pin 2, `5V` | 2 | 5 V |
-| GPS ground | GPS J1 pin 1, `GND` | 9 | GND |
-| GPS transmit | GPS J1 pin 6, `TXO` | 10 | GPIO 15, RXD |
-| GPS receive | GPS J1 pin 5, `RXI` | 8 | GPIO 14, TXD |
-| GPS pulse | GPS JP15 pin 4, `PPS` | 7 | GPIO 4 |
+| GPS power | GPS right side, `5V` | 2 | 5 V |
+| GPS ground | GPS right side, `GND` | 9 | GND |
+| GPS transmit | GPS right side, `TX/SDO` | 10 | GPIO 15, RXD |
+| GPS receive | GPS right side, `RX/SDI` | 8 | GPIO 14, TXD |
+| GPS pulse | GPS left side, `PPS` | 7 | GPIO 4 |
 
-TX and RX cross. `TXO` is the GPS talking. It goes to the Pi's receive pin.
+TX and RX cross. `TX/SDO` is the GPS talking. It goes to the Pi's receive pin.
 
 ```text
 Pi header, pin 1 nearest the SD card
 
             outer row                     inner row
-  3.3 V   1  * DS3231 VCC     *  2   5 V     GPS J1 pin 2
+  3.3 V   1  * DS3231 VCC     *  2   5 V     GPS 5V
   SDA     3  * DS3231 SDA     *  4   5 V
   SCL     5  * DS3231 SCL     *  6   GND     DS3231 GND
-  GPIO 4  7  * GPS PPS        *  8   GPIO 14 GPS RXI, J1 pin 5
-  GND     9  * GPS GND        * 10   GPIO 15 GPS TXO, J1 pin 6
+  GPIO 4  7  * GPS PPS        *  8   GPIO 14 GPS RX/SDI
+  GND     9  * GPS GND        * 10   GPIO 15 GPS TX/SDO
 ```
 
 Check this list before you apply power:
 
-- GPS `3.3V` (J1 pin 3) is not connected to the Pi.
-- GPS `SDA` and `SCL` are not connected.
+- Neither GPS `3V3` pin is connected to the Pi.
+- GPS `SDA`, `SCL`, `CS`, and `SCK` are not connected.
+- GPS `RST`, `SAFE`, and `INT` are not connected.
 - GPS USB-C is empty.
 - DS3231 `VCC` is on pin 1, not on pin 2 or pin 4.
 - DS3231 `SQW` and `32K` are open.
@@ -215,7 +208,7 @@ Once the PPS LED on the GPS board is blinking:
 sudo ppstest /dev/pps0
 ```
 
-A working pulse prints a new line about once a second, with a sequence number that increases. `connection timed out` means GPIO 4 is not seeing the edge. Check the PPS wire, JP15 pin 4, and `dtoverlay=pps-gpio,gpiopin=4`.
+A working pulse prints a new line about once a second, with a sequence number that increases. `connection timed out` means GPIO 4 is not seeing the edge. Check the wire on the left-side `PPS` pin and `dtoverlay=pps-gpio,gpiopin=4`.
 
 No blink from the PPS LED means no satellite time yet. Move the antenna. Do not continue to chrony until both NMEA and `ppstest` work. Chrony cannot invent a fix.
 

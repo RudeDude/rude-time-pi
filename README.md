@@ -59,25 +59,30 @@ On the next boot the kernel reads the DS3231, then chrony takes over again.
 
 Power the Pi off before connecting anything. Full steps, checks, and the software configuration are in [SETUP.md](SETUP.md).
 
+The GPS board is labeled in silk, not with the schematic designators `J1` and `JP15`. Two rows, top to bottom:
+
+- Left: `PPS`, `RST`, `SAFE`, `INT`, `GND`, `3V3`, `SDA`, `SCL`
+- Right: `GND`, `5V`, `3V3`, `CS`, `RX/SDI`, `TX/SDO`, `SCK`
+
 | From | To Raspberry Pi 3 |
 | --- | --- |
-| GPS J1 pin 2, `5V` | pin 2, 5 V |
-| GPS J1 pin 1, `GND` | pin 9, GND |
-| GPS J1 pin 6, `TXO` | pin 10, GPIO 15, RXD |
-| GPS J1 pin 5, `RXI` | pin 8, GPIO 14, TXD |
-| GPS JP15 pin 4, `PPS` | pin 7, GPIO 4 |
+| GPS right side, `5V` | pin 2, 5 V |
+| GPS right side, `GND` | pin 9, GND |
+| GPS right side, `TX/SDO` | pin 10, GPIO 15, RXD |
+| GPS right side, `RX/SDI` | pin 8, GPIO 14, TXD |
+| GPS left side, `PPS` | pin 7, GPIO 4 |
 | DS3231 `VCC` | pin 1, 3.3 V |
 | DS3231 `GND` | pin 6, GND |
 | DS3231 `SDA` | pin 3, GPIO 2 |
 | DS3231 `SCL` | pin 5, GPIO 3 |
 
-Do not use the GPS USB-C port, the Qwiic connectors, or the GPS I2C pins. Do not power the DS3231 from 5 V. Leave the second DS3231 unconnected.
+Leave the GPS `3V3` pins, `SDA`, `SCL`, `CS`, `SCK`, `RST`, `SAFE`, and `INT` open. Do not use the GPS USB-C port or the Qwiic connectors. Do not power the DS3231 from 5 V. Leave the second DS3231 unconnected.
 
 ## What the hardware docs confirmed
 
 The PDFs in [hardware-docs/](hardware-docs/) were checked against this plan. Nothing in them overturns it. A few details are easy to get wrong from the product pages alone:
 
-- `SparkFun_GPS_NEO_M9N_SMA_scgematic.pdf` (SparkFun rev 1.0). The module runs at 3.3 V. The `5V` header pin and USB VBUS share one net, and an on-board regulator makes 3.3 V from that. Power comes from the Pi's 5 V pin only. The `3.3V` header pin is the regulator output, so it stays open. `D_SEL` is pulled up, which selects UART plus I2C. Closing the SPI jumper grounds `D_SEL` and turns the UART pins into SPI. The 7-bit I2C address printed on the sheet is `0x42`.
+- `SparkFun_GPS_NEO_M9N_SMA_scgematic.pdf` (SparkFun rev 1.0). The module runs at 3.3 V. The silkscreen `5V` pin and USB VBUS share one net, and an on-board regulator makes 3.3 V from that. Power comes from the Pi's 5 V pin only. Both `3V3` pins are that regulator output, so they stay open. The sheet calls the headers `J1` and `JP15`; those names are not printed on the board. `D_SEL` is pulled up, which selects UART plus I2C. Closing the SPI jumper grounds `D_SEL` and turns the UART pins into SPI. The 7-bit I2C address printed on the sheet is `0x42`.
 - `NEO-M9N-00B_DataSheet_UBX-19014285.pdf`. UART default is 38400 baud, 8 data bits, no parity, 1 stop bit, NMEA out. `TXD` is the module output and `RXD` is the module input. All module I/O is referenced to VCC, which this board sets to 3.3 V, so the pulse and the serial lines can go straight to the Pi. The I2C port is Fast-mode only and does not claim Standard-mode 100 kHz compatibility. That is another reason to leave it off the Pi's I2C bus, which runs at 100 kHz for the RTC. The receiver is an L1 standard-precision part. The schematic's note about an L1/L2 antenna is broader than this module.
 - `ds3231-maxim-datasheet.pdf`. Supply is 2.3 V to 5.5 V, typical 3.3 V. Accuracy is ±2 ppm from 0 °C to +40 °C. Slave address is `1101000`. The datasheet is the chip. The module adds an AT24C32 EEPROM, which shows up near `0x57` and is not used.
 - `RP-008340-DS-1-raspberry-pi-3-b-reduced-schematics.pdf`. Header pins 2 and 4 are the 5 V input rail. The 3.3 V rail feeds the GPIO bank. GPIO 2 and GPIO 3 are SDA1 and SCL1 with pull-ups to 3.3 V. GPIO 14 and GPIO 15 are the UART. GPIO 4 is free and is the PPS input. A 5 V pull-up on SDA or SCL, which is what these RTC modules do when powered from 5 V, is outside that GPIO bank.
