@@ -2,7 +2,7 @@
 
 Build the time server described in [README.md](README.md). Do the board sections with the Pi unplugged. Do the software section after it boots.
 
-The README lists work that is not in this file yet: the foam wrap, `ubxtool` stationary mode and the other receiver tweaks, chronytop, the time-status page, the helper scripts, and chrony `tempcomp` if the Pi's own clock is still in use after the DS3231 is installed. Those steps get written here after they have been tried.
+The wiring, gpsd, and chrony steps below are what is running. PPS and NMEA have been tested. The GPS wires are pushed into the through-holes and make contact, but those five pins are not soldered yet. Do that with the Pi unplugged. Section 10 is the receiver pass. Those commands have not been run. Still not written here: the foam wrap, chronytop, the time-status page, the helper scripts, and chrony `tempcomp` if the Pi's own clock is still in use after the DS3231 is installed.
 
 The PDFs behind the pin and voltage choices are in [hardware-docs/](hardware-docs/). Where a board is silkscreened, trust the printed name if it disagrees with a counted pin.
 
@@ -73,7 +73,7 @@ The schematic names `TXO` and `RXI` are the silk names `TX/SDO` and `RX/SDI`. `S
 
 ### Before it is wired
 
-1. Solder the male pin of each GPS jumper into its through-hole, on the back of the board: red into `5V`, green into the right-side `GND`, purple into `TX/SDO`, blue into `RX/SDI`, and grey into `PPS`. The female ends stay free for the Pi. Do not solder the other holes.
+1. Solder the male pin of each GPS jumper into its through-hole, on the back of the board: red into `5V`, green into the right-side `GND`, purple into `TX/SDO`, blue into `RX/SDI`, and grey into `PPS`. The female ends stay free for the Pi. Do not solder the other holes. A friction fit in those five holes is enough to bring the link up, which is how this board was first tested. Solder them before treating the connection as permanent. Unplug the Pi first.
 2. Look at the back of the board. Leave the SPI jumper **open**. Closing it grounds `D_SEL` and replaces UART and I2C with SPI, and the serial link in this build stops working. Factory state is open, with `D_SEL` pulled up to 3.3 V.
 3. Leave the I2C pull-up jumper and the LED jumpers in their factory state. The power LED and the PPS LED are the quick health check.
 4. Do not plug in USB-C. USB VBUS and the right-side `5V` pin are the same net. Using both lets two supplies fight.
@@ -309,8 +309,15 @@ Raspberry Pi OS puts the config in `/etc/chrony/chrony.conf`. Edit it. Do not de
    driftfile /var/lib/chrony/chrony.drift
    makestep 1.0 3
    rtcsync
-   leapsectz right/UTC
    ```
+
+   Leave the package’s leap-second line in place:
+
+   ```text
+   leapseclist /usr/share/zoneinfo/leap-seconds.list
+   ```
+
+   Do not add `leapsectz right/UTC`. On this Debian install that file is already how chrony learns leap seconds, and the timezone directive is the other way to do the same job.
 
 5. If other machines on your LAN should use this Pi, add their subnet. Do not open UDP port 123 to the internet unless you intend to run a public server.
 
@@ -367,20 +374,112 @@ The RTC time and the system time should agree within about a second. `rtcsync` k
 
 The DS3231 is the clock for the third case's next boot, and for any boot that happens with no network and no sky. It is not in the steering loop while the Pi is running. That is a limit of this part, not a configuration miss. Its time registers step in whole seconds, and nothing in this build disciplines its crystal.
 
-## 10. Later tweaks
+## 10. Receiver settings
 
-Do these only after section 8 is healthy. Stationary mode, the other `ubxtool` clock settings, chronytop, time-status, the helper scripts, and `tempcomp` are described in the README and are not repeatable steps yet. The baud change below is the one receiver tweak already spelled out.
+Do this after section 8 is healthy. gpsd has to be running and holding `/dev/ttyAMA0`, because `ubxtool` (from `gpsd-clients`) sends UBX through gpsd. It does not open the serial port itself. None of this has been run on this Pi.
 
-**Baud rate.** Four constellations at the default NMEA set can crowd a 38400 baud link. If `cgps` shows gaps or checksum errors while `ppstest` is clean, raise the link to 115200. `ubxtool` comes with `gpsd-clients`. The protocol version is on the `PROTVER` line of `-p MON-VER`.
+time-pi’s GPS notes cover two receivers. The baud recipe was worked out on a NEO-M9N at protocol 32.01 ([time-pi issue 11](https://github.com/geerlingguy/time-pi/issues/11)), and the playbook’s cable-delay task uses whatever `PROTVER` `MON-VER` reports. The survey-in block further down that README is for a ZED-F9T at protocol 29.20. This SparkFun board is the NEO-M9N case.
+
+### Confirm the module
 
 ```bash
 ubxtool -p MON-VER
-export UBXOPTS="-P 32.01"          # use the PROTVER you actually saw
-ubxtool -S 115200
-ubxtool -p SAVE
 ```
 
-gpsd will follow the new rate on its next start. There is no baud setting to add to `config.txt`.
+The extension lines should include `PROTVER=32.01` and `MOD=NEO-M9N`. Geerling’s NEO-M9N on the same protocol also reported `FWVER=SPG 4.04`. If `PROTVER` is something else, stop and use the version the receiver printed. In this shell:
+
+```bash
+export UBXOPTS="-P 32.01"
+```
+
+That export lasts for the shell only. Later `SAVE` and `COLDBOOT` lines still pass `-P 32.01` on the command, which is the form that persisted in the time-pi notes.
+
+If `ubxtool` answers `Type of /dev/ttyAMA0 is unknown`, gpsd’s baud and the receiver’s baud disagree. Put the matching `-s` speed back into `GPSD_OPTIONS` (38400 until the baud step below), restart gpsd, and try again.
+
+### Stationary mode
+
+The antenna does not move. The NEO-M9N integration manual (UBX-19014286) lists the stationary platform for a timing application: velocity is held at 0 m/s. The factory model is portable, value 0. Value 2 is stationary. time-pi does not set this. Its ZED-F9T path is TIME mode, which SPG 4.04 does not implement.
+
+```bash
+ubxtool -g CFG-NAVSPG-DYNMODEL
+ubxtool -z CFG-NAVSPG-DYNMODEL,2
+ubxtool -g CFG-NAVSPG-DYNMODEL
+```
+
+The second read should show `val 2` in the RAM layer. `-z` with no layer argument writes RAM, battery-backed RAM, and flash together (gpsd’s own example for this key). Confirm the flash copy:
+
+```bash
+ubxtool -g CFG-NAVSPG-DYNMODEL,2
+```
+
+That read should also show `val 2`. A NAK on the flash layer before the set only means the item was still at the firmware default. If the set itself is NAK’d, leave the model alone. If the first read is already `val 2`, skip the set.
+
+Leave the time-pulse rate, polarity, and enable bits as they are. The factory pulse is 1 Hz on a rising edge, aligned to UTC, which is what chrony’s PPS source expects.
+
+### Antenna cable delay
+
+`CFG-TP-ANT_CABLEDELAY` is in the M9 SPG 4.04 interface description (UBX-21022436), in nanoseconds. The same table lists the factory value as 50. A positive value advances the pulse by the delay in the antenna, the coax, and any adapter. Nanoseconds are length in meters × 3.336 ÷ velocity factor:
+
+| Cable | Velocity factor | ns per meter |
+| --- | --- | --- |
+| RG-174, RG-58 | 0.66 | 5.05 |
+| LMR-195 | 0.80 | 4.17 |
+| Belden H155 | 0.81 | 4.12 |
+| LMR-240 | 0.84 | 3.97 |
+| LMR-400 | 0.85 | 3.92 |
+
+time-pi’s worked example is 82 ns, which is about 20 m of H155, and the playbook only writes the key when `gnss_cable_delay_ns` is set. Do not copy 82. Read the item first:
+
+```bash
+ubxtool -g CFG-TP-ANT_CABLEDELAY,0
+```
+
+A value of 50 is the factory default, not a measurement of this antenna. This Pi timestamps the pulse in software, and that path is microseconds (see the README), so a short lead sits inside noise chrony already has. Set a new value only when the coax length and the velocity factor are known:
+
+```bash
+ubxtool -z CFG-TP-ANT_CABLEDELAY,<ns>
+```
+
+Replace `<ns>` with that result. If the read is NAK’d, leave the pulse configuration alone. There is no `ts2phc` correction to fall back on. This Pi has no NIC hardware clock.
+
+### Baud rate
+
+The receiver and gpsd are on 38400, and that is a working link. Four constellations at the default NMEA set can crowd it. time-pi recommends 115200. Change it when `cgps` shows gaps or checksum errors while `ppstest` stays clean. On this module class, `ubxtool -p SAVE` with no protocol version did not survive reboot, and `ubxtool -c SAVE -f devFlash` failed because `devFlash` is not a save target. The sequence that was still 115200 after a power cycle:
+
+```bash
+ubxtool -S 115200
+ubxtool -p SAVE -P 32.01
+ubxtool -p COLDBOOT -P 32.01
+```
+
+`COLDBOOT` restarts the receiver at the saved rate. gpsd is still expecting 38400, so update `/etc/default/gpsd` before the next check:
+
+```text
+GPSD_OPTIONS="-s 115200 -n"
+```
+
+Keep `DEVICES="/dev/ttyAMA0"` and `USBAUTO="false"`. Then:
+
+```bash
+sudo systemctl restart gpsd
+ubxtool -p CFG-PRT
+```
+
+UART1 `baudRate` should be 115200. `cgps -s` should still update. There is no baud line to add to `config.txt`, and no `/dev/ttyS10` symlink. That name belonged to the TimeHAT serial wiring, not to this GPIO UART.
+
+### Left out on purpose
+
+Do not run the TIME-mode commands from the time-pi README:
+
+```text
+ubxtool -P 29.20 -z CFG-TMODE-SVIN_MIN_DUR,86400
+ubxtool -P 29.20 -z CFG-TMODE-SVIN_ACC_LIMIT,10000
+ubxtool -P 29.20 -z CFG-TMODE-MODE,1
+```
+
+and the later fixed-position writes of `CFG-TMODE-ECEF_*` and `CFG-TMODE-MODE,2`. Those are survey-in and fixed TIME mode on a ZED-F9T. Protocol 29.20 is that receiver’s `PROTVER`. A wrong fixed position gives wrong time, and the warning in that README is the reason to leave the block unused here. Stationary mode above is the setting this module documents for a fixed timing antenna.
+
+chronytop, time-status, the helper scripts, and `tempcomp` are still described in the README and are not steps yet.
 
 **Serving the LAN.** Point other machines at this Pi with `iburst`, and keep at least one other NTP server in their configs so they are not stuck if this Pi is down.
 

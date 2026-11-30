@@ -1,6 +1,6 @@
 # Rude Time Pi
 
-> **Not built yet.** This is the plan. Wiring, chrony, gpsd, the receiver settings, and the extra tools below have not been installed and tested on this Pi. Expect this file and [SETUP.md](SETUP.md) to change as the build is attempted, tested, and refined.
+> **Online, not finished.** The wiring matches the diagrams, gpsd and chrony are installed, and the PPS and NMEA sources have been tested. The five GPS jumper pins are only friction-fit in the through-holes. They conduct, and they still need to be soldered. The receiver commands are written in [SETUP.md](SETUP.md) and have not been run. The monitoring tools, the helper scripts, and temperature compensation below are not done yet. Expect this file and SETUP.md to change as those are tried.
 
 A Raspberry Pi 3 Model B stratum 1 NTP server. A u-blox NEO-M9N supplies GPS time and a once-per-second pulse. A DS3231 keeps time while the satellites and the network are both unavailable, and across a power cut.
 
@@ -93,11 +93,17 @@ The PDFs in [hardware-docs/](hardware-docs/) were checked against this plan. Not
 
 Raspberry Pi OS Lite, chrony, and gpsd. No Ansible, no linuxptp, and no second time daemon. systemd-timesyncd and fake-hwclock are turned off so they cannot fight chrony or overwrite the DS3231.
 
-[SETUP.md](SETUP.md) is the build procedure started so far: prepare each board, wire it, then install gpsd and chrony. The items in this section are part of the plan and are not written up as tested steps yet.
+[SETUP.md](SETUP.md) is the procedure that got gpsd and chrony online. Section 10 of that file is the receiver pass. It has not been run on this board. The monitoring tools, helper scripts, and temperature compensation in this section are still the plan. Debian’s chrony package on this Pi already loads leap seconds with `leapseclist /usr/share/zoneinfo/leap-seconds.list`. Do not add `leapsectz right/UTC`.
 
 ### Receiver settings
 
-`ubxtool` (from `gpsd-clients`) will configure the NEO-M9N after the serial link works. The antenna does not move, so the receiver will be put in stationary mode, and any other u-blox settings that help the pulse will be applied the same way. The exact commands are not fixed until that pass is done on this module.
+`ubxtool` (from `gpsd-clients`) talks to the NEO-M9N through the running gpsd. This module is protocol 32.01, so the shell exports `UBXOPTS="-P 32.01"` before those commands. The steps are in [SETUP.md](SETUP.md) section 10:
+
+- Stationary dynamic model (`CFG-NAVSPG-DYNMODEL` set to 2). The NEO-M9N integration manual calls that the model for a timing antenna that does not move. The factory model is portable. time-pi does not set this item. On the ZED-F9T it surveys the antenna into TIME mode instead, and this SPG firmware has no such mode.
+- Antenna cable delay (`CFG-TP-ANT_CABLEDELAY`), and only after the coax is measured. The SPG 4.04 default is 50 ns. time-pi’s 82 ns example is 20 m of H155 on a ZED-F9T.
+- A baud change to 115200, only if 38400 is dropping sentences. The save that survived a power cycle on Geerling’s NEO-M9N is `ubxtool -p SAVE -P 32.01` followed by `ubxtool -p COLDBOOT -P 32.01`, then `GPSD_OPTIONS="-s 115200 -n"`. A plain `ubxtool -p SAVE` did not stick on that module.
+
+The TIME-mode block in the time-pi README (`CFG-TMODE-*` with `-P 29.20`) stays out. Those keys are the ZED-F9T survey. A wrong fixed position produces wrong time, and this receiver will not take the setting.
 
 ### Monitoring
 
