@@ -2,7 +2,7 @@
 
 Build the time server described in [README.md](README.md). Do the board sections with the Pi unplugged. Do the software section after it boots.
 
-The wiring, gpsd, and chrony steps below are what is running. PPS and NMEA have been tested. The GPS wires are pushed into the through-holes and make contact, but those five pins are not soldered yet. Do that with the Pi unplugged. Section 10 is the receiver pass. Those commands have not been run. Still not written here: the foam wrap, chronytop, the time-status page, the helper scripts, and chrony `tempcomp` if the Pi's own clock is still in use after the DS3231 is installed.
+The wiring, gpsd, and chrony steps below are what is running. PPS and NMEA have been tested. The GPS wires are pushed into the through-holes and make contact, but those five pins are not soldered yet. Do that with the Pi unplugged. Section 10 is the receiver pass. Those commands have not been run. Section 11 is the kernel attempt for the PPS interrupt. It has not been applied. Still not written here: the foam wrap, chronytop, the time-status page, the helper scripts, and chrony `tempcomp` if the Pi's own clock is still in use after the DS3231 is installed.
 
 The PDFs behind the pin and voltage choices are in [hardware-docs/](hardware-docs/). Where a board is silkscreened, trust the printed name if it disagrees with a counted pin.
 
@@ -484,3 +484,126 @@ chronytop, time-status, the helper scripts, and `tempcomp` are still described i
 **Serving the LAN.** Point other machines at this Pi with `iburst`, and keep at least one other NTP server in their configs so they are not stuck if this Pi is down.
 
 **Drift across a long outage.** Chrony's drift file is the holdover while the Pi stays powered. The DS3231 is the holdover across power loss. Neither one matches the GPS pulse. A longer outage means a larger error, on the order of a tenth of a second per day for the RTC at room temperature (±2 ppm from 0 °C to +40 °C).
+
+## 11. Kernel attempts for the PPS edge
+
+Nothing in this section has been applied on this Pi. Start only after section 8 is healthy, and change one thing at a time. Record a day of `chronyc sourcestats` first. On this class of tweak, Geerling's own note is that a change needs 6–12 hours to settle, and that a result only means something over a full day.
+
+The time-pi playbook does not raise the priority of the RTC or the PPS interrupt. Its Pi config task sets the Pi 5 PCIe overlay, turns on the UART, and strips the serial console. The steps that do exist are in his TrueTime Pi writeup, [Rebuilding a 1995 GPS Time Server so I don't get Telstra'd](https://www.jeffgeerling.com/blog/2026/truetime-xl-gps-time-server-restomod/): a Pi 5 and a NEO-M9N HAT, where he isolates one CPU and pins the PPS interrupt to it, and locks the SoC clock with `force_turbo=1`. [time-pi issue 39](https://github.com/geerlingguy/time-pi/issues/39) is the same concern from the other side: GPIO pulse latency gets worse while the SoC is free to drop its clocks.
+
+Leave the Pi 5 pieces of that post on the Pi 5. The `fan-control` utility in the time-pi repo, a fixed fan duty, foam under the Pi's crystal, the TrueTime enclosure, `dtparam=rtc_bbat_vchg` for the Pi 5 clock battery, `hwtimestamp` in chrony, and a PREEMPT_RT kernel are not steps here.
+
+### The DS3231 has no pulse to prioritize
+
+The grey SQW lead is not plugged into the Pi, so the kernel is not taking an interrupt from the RTC. The DS3231 is read once at boot and written by `rtcsync` about every 11 minutes, over I2C. That bus stays on the housekeeping CPUs. The interrupt that timestamps the second is `pps-gpio` on GPIO 4 (`/dev/pps0`). Leave `chronyd` and `gpsd` on the other CPUs too. Their work is not the edge.
+
+### Hold the ARM clock
+
+`force_turbo=1` keeps the SoC at its configured frequency, so the crystal beside it sees a steady load instead of a clock that jumps with each burst of work. On the Pi 5 that frequency is 2.4 GHz and the extra draw is about a watt. On this Pi 3 Model B the same line holds the stock 1.2 GHz. Add no `arm_freq` and no `over_voltage`. On older Pi firmware, `force_turbo=1` combined with `over_voltage` set the warranty bit. With `over_voltage` left unset, this is only the clock lock.
+
+The GPS serial port is the PL011 (`/dev/ttyAMA0`) from section 4, so locking the ARM clock does not move the baud rate.
+
+At the end of `/boot/firmware/config.txt`, after the lines from section 4:
+
+```text
+# Attempt: hold the ARM clock. Delete this line to revert.
+force_turbo=1
+```
+
+Reboot. Once it has been up for a few minutes:
+
+```bash
+vcgencmd measure_clock arm
+vcgencmd get_throttled
+```
+
+`measure_clock arm` should stay at 1200000000, which is the stock 1.2 GHz. `get_throttled` prints `throttled=0x0` when the ARM clock has not been capped. If a low bit is set (under-voltage, frequency capped, or currently throttled), the clock is still moving and the line is not doing the job Geerling added it for. Delete it and reboot in that case. The board will run warmer while the line is present. Judge it against the baseline with `chronyc sourcestats` after a day, before trying the interrupt pin below.
+
+### Pin the PPS interrupt to CPU 3
+
+This Pi has four CPUs, numbered 0–3. The TrueTime post puts PPS on CPU 3, which is the fourth core. The parameter is `isolcpus=3`. `isolcpus=4` is not a core on this board.
+
+`isolcpus=3` keeps ordinary tasks off CPU 3. It does not move interrupts. The script below moves only the PPS interrupt. `irqaffinity=0-2` is the extra token, and it is not in that post. It is the default mask for every other interrupt, including the I2C controller that serves the DS3231, so that traffic stays on CPUs 0–2. The PPS script then overrides that default for the one pulse line.
+
+`cmdline.txt` is one line. Copy it before editing:
+
+```bash
+sudo cp -a /boot/firmware/cmdline.txt /boot/firmware/cmdline.txt.bak
+```
+
+Append these two tokens to the end of that same line, with a space before each. Do not insert a newline.
+
+```text
+isolcpus=3 irqaffinity=0-2
+```
+
+Leave `nohz=off` and `nohz_full` off this line. One of them keeps the scheduler tick. The other removes it, and only while a core has a single runnable task. Both at once cancel out, and neither is part of the TrueTime post.
+
+A damaged `cmdline.txt` can stop the Pi from booting. Put the SD card in another machine, restore `cmdline.txt.bak`, or delete those two tokens and leave the file as one line.
+
+Reboot, then:
+
+```bash
+cat /proc/cmdline
+cat /sys/devices/system/cpu/isolated
+```
+
+The command line should contain both tokens. `isolated` should print `3`.
+
+The affinity setting does not survive a reboot, so a oneshot writes it again. Geerling's script matches an interrupt named `pps@`, which is how the Pi 5 labels the line. This overlay is `pps-gpio` on GPIO 4. On the Pi 3 the name is usually `pps@4` under `pinctrl-bcm2835`. The script takes the one line whose name contains `pps`, and it exits with an error if the count is anything but one.
+
+```bash
+sudo tee /usr/local/sbin/pin-pps-irq.sh >/dev/null <<'EOF'
+#!/bin/sh
+irq=$(awk 'NR>1 && $NF ~ /pps/ { sub(":","",$1); print $1 }' /proc/interrupts)
+set -- $irq
+if [ "$#" -ne 1 ]; then
+  echo "expected one pps interrupt, found: ${irq:-none}" >&2
+  exit 1
+fi
+echo 3 > /proc/irq/$1/smp_affinity_list
+echo "pps irq $1 -> cpu 3"
+EOF
+sudo chmod 755 /usr/local/sbin/pin-pps-irq.sh
+```
+
+```bash
+sudo tee /etc/systemd/system/pin-pps-irq.service >/dev/null <<'EOF'
+[Unit]
+Description=Pin PPS GPIO IRQ to isolated CPU 3
+After=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/pin-pps-irq.sh
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now pin-pps-irq.service
+```
+
+`RemainAfterExit=yes` is the one addition to his unit, so a successful run stays visible as active. If the status is failed and the message is that no PPS interrupt was found, confirm `/dev/pps0` exists and run `sudo systemctl restart pin-pps-irq.service`.
+
+Watch the counts. The columns are CPU0, CPU1, CPU2, CPU3. On the PPS line, the CPU3 count should climb by about one per second, and the other three should sit still:
+
+```bash
+watch -n 1 grep -i pps /proc/interrupts
+```
+
+`systemctl status pin-pps-irq.service` should include `pps irq <number> -> cpu 3`. Then leave chrony for a day:
+
+```bash
+chronyc sourcestats
+chronyc tracking
+```
+
+On the Pi 5 this pin was a visible improvement in the jitter, and still the same kind of clock. If the Pi becomes sluggish, or the PPS count stops climbing on CPU 3, remove it:
+
+```bash
+sudo systemctl disable --now pin-pps-irq.service
+```
+
+Delete `isolcpus=3` and `irqaffinity=0-2` from the single line in `/boot/firmware/cmdline.txt`, and reboot. Leave `dtoverlay=pps-gpio,gpiopin=4` in place. Leave gpsd on `/dev/ttyAMA0` only.

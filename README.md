@@ -1,6 +1,6 @@
 # Rude Time Pi
 
-> **Online, not finished.** The wiring matches the diagrams, gpsd and chrony are installed, and the PPS and NMEA sources have been tested. The five GPS jumper pins are only friction-fit in the through-holes. They conduct, and they still need to be soldered. The receiver commands are written in [SETUP.md](SETUP.md) and have not been run. The monitoring tools, the helper scripts, and temperature compensation below are not done yet. Expect this file and SETUP.md to change as those are tried.
+> **Online, not finished.** The wiring matches the diagrams, gpsd and chrony are installed, and the PPS and NMEA sources have been tested. The five GPS jumper pins are only friction-fit in the through-holes. They conduct, and they still need to be soldered. The receiver commands and the kernel attempt are written in [SETUP.md](SETUP.md) and have not been run. The monitoring tools, the helper scripts, and temperature compensation below are not done yet. Expect this file and SETUP.md to change as those are tried.
 
 A Raspberry Pi 3 Model B stratum 1 NTP server. A u-blox NEO-M9N supplies GPS time and a once-per-second pulse. A DS3231 keeps time while the satellites and the network are both unavailable, and across a power cut.
 
@@ -93,7 +93,7 @@ The PDFs in [hardware-docs/](hardware-docs/) were checked against this plan. Not
 
 Raspberry Pi OS Lite, chrony, and gpsd. No Ansible, no linuxptp, and no second time daemon. systemd-timesyncd and fake-hwclock are turned off so they cannot fight chrony or overwrite the DS3231.
 
-[SETUP.md](SETUP.md) is the procedure that got gpsd and chrony online. Section 10 of that file is the receiver pass. It has not been run on this board. The monitoring tools, helper scripts, and temperature compensation in this section are still the plan. Debian’s chrony package on this Pi already loads leap seconds with `leapseclist /usr/share/zoneinfo/leap-seconds.list`. Do not add `leapsectz right/UTC`.
+[SETUP.md](SETUP.md) is the procedure that got gpsd and chrony online. Section 10 of that file is the receiver pass, and section 11 is the kernel attempt for the PPS interrupt. Neither has been run on this board. The monitoring tools, helper scripts, and temperature compensation in this section are still the plan. Debian’s chrony package on this Pi already loads leap seconds with `leapseclist /usr/share/zoneinfo/leap-seconds.list`. Do not add `leapsectz right/UTC`.
 
 ### Receiver settings
 
@@ -104,6 +104,10 @@ Raspberry Pi OS Lite, chrony, and gpsd. No Ansible, no linuxptp, and no second t
 - A baud change to 115200, only if 38400 is dropping sentences. The save that survived a power cycle on Geerling’s NEO-M9N is `ubxtool -p SAVE -P 32.01` followed by `ubxtool -p COLDBOOT -P 32.01`, then `GPSD_OPTIONS="-s 115200 -n"`. A plain `ubxtool -p SAVE` did not stick on that module.
 
 The TIME-mode block in the time-pi README (`CFG-TMODE-*` with `-P 29.20`) stays out. Those keys are the ZED-F9T survey. A wrong fixed position produces wrong time, and this receiver will not take the setting.
+
+### PPS scheduling
+
+time-pi's playbook does not set an interrupt priority for the PPS line or for the DS3231. The recipe that exists is in Geerling's TrueTime Pi post: isolate CPU 3, pin the PPS GPIO interrupt to that CPU, and hold the SoC clock with `force_turbo=1`. [SETUP.md](SETUP.md) section 11 writes that as an attempt for this Pi 3. It has not been applied. The Pi 5 fan, the crystal wrap, and the Pi 5 RTC-battery charge line from that post stay out. The DS3231 square-wave pin is not connected, so there is no RTC interrupt to raise. Its I2C traffic stays on the other CPUs.
 
 ### Monitoring
 
