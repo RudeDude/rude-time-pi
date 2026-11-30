@@ -23,8 +23,6 @@ Cache: 32 KB L1 (per core), 512 KB shared L2
 With OS installed: Raspberry Pi OS Lite (64-bit),
 
 I also purchased MPG2 and WVC1 code licenses. (Nov 2017) Which are set in the boot config.txt file.
-decode_MPG2=0x33b402cd
-decode_WVC1=0x5fe646a9
 
 Older Pi I have on hand but don't plan on using: "Raspberry Pi 1 Model B Revision 1.0 (256 MB)"
 Samsung K4P2G324ED-AGC1, a 256 MB (2 Gbit) LPDDR2 SDRAM memory chip.
