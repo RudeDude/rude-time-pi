@@ -1,0 +1,34 @@
+I'm trying to reproduce most of this time-pi project by Jeff Geerling https://github.com/geerlingguy/time-pi
+
+For GPS-time I have this board:
+https://www.sparkfun.com/sparkfun-gps-breakout-neo-m9n-sma-qwiic.html -- The Sparkfun product page
+https://github.com/sparkfun/SparkFun_u-blox_GNSS_Arduino_Library -- Some code from Sparkfun (for arduino)
+https://www.u-blox.com/en/product/neo-m9n-module  -- the GNSS module itself
+https://www.sparkfun.com/qwiic  -- special connector (4-pin jst)
+
+To help with holdover I have two DS3231 chips on hand:
+https://www.amazon.com/dp/B09LLMYBM1?ref=ppx_yo2ov_dt_b_fed_asin_title&th=1 -- Extra RTC/Clock modules
+DS3231 16-pin memory chips - AT24C32 ,extremely accurate I2C real-time clock (RTC), with an integrated temperature-compensated crystal oscillator (TCXO) and crystal. 
+
+The Pi is this model:
+https://www.raspberrypi.com/products/raspberry-pi-3-model-b/ -- The main board Raspberry Pi 3 Model B v1.2
+https://www.raspberrypi.com/documentation/computers/sbcs.html#rpi3b
+Broadcom BCM2837B0 (earlier versions used BCM2837)
+Broadcom BCM2837RIFBG
+64-bit quad-core ARM Cortex-A53 processor clocked at 1.2 GHz
+Quad-core 64-bit ARMv8 Cortex-A53
+400 MHz VideoCore IV GPU
+Cache: 32 KB L1 (per core), 512 KB shared L2
+
+With OS installed: Raspberry Pi OS Lite (64-bit),
+
+I also purchased MPG2 and WVC1 code licenses. (Nov 2017) Which are set in the boot config.txt file.
+decode_MPG2=0x33b402cd
+decode_WVC1=0x5fe646a9
+
+Older Pi I have on hand but don't plan on using: "Raspberry Pi 1 Model B Revision 1.0 (256 MB)"
+Samsung K4P2G324ED-AGC1, a 256 MB (2 Gbit) LPDDR2 SDRAM memory chip.
+Broadcom BCM2835 processor (SoC)
+26-pin GPIO header
+VideoCore IV
+700 MHz single-core 32-bit ARM11
