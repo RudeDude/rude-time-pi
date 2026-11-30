@@ -59,7 +59,7 @@ On the next boot the kernel reads the DS3231, then chrony takes over again.
 
 Power the Pi off before connecting anything. Full steps, checks, and the software configuration are in [SETUP.md](SETUP.md).
 
-The GPS board is labeled in silk, not with the schematic designators `J1` and `JP15`. Two rows, top to bottom:
+The GPS board is labeled in silk, not with the schematic designators `J1` and `JP15`. The labels sit next to through-holes. Solder male header pins into the holes that are used, then run female-to-female jumper wires from those pins to the Pi. Do not solder the jumper wires into the holes. Two rows, top to bottom:
 
 - Left: `PPS`, `RST`, `SAFE`, `INT`, `GND`, `3V3`, `SDA`, `SCL`
 - Right: `GND`, `5V`, `3V3`, `CS`, `RX/SDI`, `TX/SDO`, `SCK`

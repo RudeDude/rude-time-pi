@@ -12,7 +12,7 @@ The PDFs behind the pin and voltage choices are in [hardware-docs/](hardware-doc
 - SparkFun NEO-M9N SMA breakout, GPS-17285.
 - One DS3231 module (the common board with the AT24C32 EEPROM and a coin-cell holder) and a CR2032.
 - An L1 active GPS antenna with an SMA plug, happy with about 3.3 V antenna bias and less than 50 mA. The NEO-M9N datasheet covers L1 only. A multi-band antenna is fine if it will run from that bias. The module does not use L2.
-- Female-to-female jumper wires, or a soldered harness. Keep the PPS wire short. If it has to run more than a few inches, twist it with the GPS ground wire.
+- Male breakaway header pins for the GPS through-holes, and female-to-female jumper wires from those pins to the Pi. Keep the PPS wire short. If it has to run more than a few inches, twist it with the GPS ground wire.
 
 Leave the second DS3231 unwired.
 
@@ -30,7 +30,7 @@ The Maxim datasheet is the chip. This module adds the EEPROM, the coin cell, and
 
 Schematic: `hardware-docs/SparkFun_GPS_NEO_M9N_SMA_scgematic.pdf`, rev 1.0. Module datasheet: `hardware-docs/NEO-M9N-00B_DataSheet_UBX-19014285.pdf`.
 
-The schematic calls the headers `J1` and `JP15`. Those designators are not on the board. Match the silk. There are two rows.
+The schematic calls the headers `J1` and `JP15`. Those designators are not on the board. Match the silk. The labels are plated through-holes, not a connector that is already on the board. Solder a male header pin into each hole you will use, then push a female jumper onto that pin. There are two rows.
 
 Left side, top to bottom: `PPS`, `RST`, `SAFE`, `INT`, `GND`, `3V3`, `SDA`, `SCL`.
 
@@ -52,7 +52,7 @@ The schematic names `TXO` and `RXI` are the silk names `TX/SDO` and `RX/SDI`. `S
 
 ### Before it is wired
 
-1. Solder the two pin rows if the headers are still loose in the bag. SparkFun ships many of these unsoldered.
+1. Solder male header pins into the through-holes for `5V`, `GND`, `TX/SDO`, `RX/SDI`, and `PPS`. A full strip in each row is fine and holds up better than five lone pins. Solder on the back of the board. The jumper wires stay removable: female ends on these pins, female ends on the Pi. Do not solder the wires into the holes.
 2. Look at the back of the board. Leave the SPI jumper **open**. Closing it grounds `D_SEL` and replaces UART and I2C with SPI, and the serial link in this build stops working. Factory state is open, with `D_SEL` pulled up to 3.3 V.
 3. Leave the I2C pull-up jumper and the LED jumpers in their factory state. The power LED and the PPS LED are the quick health check.
 4. Do not plug in USB-C. USB VBUS and the right-side `5V` pin are the same net. Using both lets two supplies fight.
