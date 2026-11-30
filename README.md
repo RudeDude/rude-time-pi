@@ -26,7 +26,8 @@ With a satellite fix, the system clock should land in the microsecond range. The
 | Computer | Raspberry Pi 3 Model B v1.2, Raspberry Pi OS Lite (64-bit) |
 | GNSS | SparkFun GPS Breakout NEO-M9N, SMA, Qwiic (GPS-17285) |
 | Holdover clock | One DS3231 module with AT24C32 EEPROM and a CR2032 |
-| Antenna | External L1 active antenna on the SMA jack, 3.3 V bias |
+| Antenna | Slinkdsco active quadrifilar helix, SMA ([B0GV4RP75S](https://www.amazon.com/dp/B0GV4RP75S)). L1/L2/L5 coverage. This receiver uses L1 only |
+| Coax | Boobrie BMR200, SMA male to SMA female, 32.8 ft ([B0F993R55F](https://www.amazon.com/dp/B0F993R55F)). Cable delay 40 ns |
 
 A second DS3231 is on hand and stays in the box. Its I2C address is fixed at `0x68` (datasheet slave address `1101000`). The `A0`–`A2` pads on the module change only the EEPROM address, not the clock. Two of them on the same bus will answer at once. Averaging two free-running chips would not move the system clock anyway. Chrony uses one reference at a time, and the GPS pulse is already far tighter than a ±2 ppm RTC.
 
@@ -100,7 +101,7 @@ Raspberry Pi OS Lite, chrony, and gpsd. No Ansible, no linuxptp, and no second t
 `ubxtool` (from `gpsd-clients`) talks to the NEO-M9N through the running gpsd. This module is protocol 32.01, so the shell exports `UBXOPTS="-P 32.01"` before those commands. The steps are in [SETUP.md](SETUP.md) section 10:
 
 - Stationary dynamic model (`CFG-NAVSPG-DYNMODEL` set to 2). The NEO-M9N integration manual calls that the model for a timing antenna that does not move. The factory model is portable. time-pi does not set this item. On the ZED-F9T it surveys the antenna into TIME mode instead, and this SPG firmware has no such mode.
-- Antenna cable delay (`CFG-TP-ANT_CABLEDELAY`), and only after the coax is measured. The SPG 4.04 default is 50 ns. time-pi’s 82 ns example is 20 m of H155 on a ZED-F9T.
+- Antenna cable delay (`CFG-TP-ANT_CABLEDELAY` set to 40). That is 32.8 ft of BMR200, using the LMR-200 time delay of 1.22 ns/ft. The SPG 4.04 default is 50 ns. The helix listing publishes no LNA group delay, so none is added. The PPS line in chrony gets no matching offset. time-pi’s 82 ns example is 20 m of H155 on a ZED-F9T.
 - A baud change to 115200, only if 38400 is dropping sentences. The save that survived a power cycle on Geerling’s NEO-M9N is `ubxtool -p SAVE -P 32.01` followed by `ubxtool -p COLDBOOT -P 32.01`, then `GPSD_OPTIONS="-s 115200 -n"`. A plain `ubxtool -p SAVE` did not stick on that module.
 
 The TIME-mode block in the time-pi README (`CFG-TMODE-*` with `-P 29.20`) stays out. Those keys are the ZED-F9T survey. A wrong fixed position produces wrong time, and this receiver will not take the setting.

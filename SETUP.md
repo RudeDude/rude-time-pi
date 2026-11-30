@@ -11,7 +11,8 @@ The PDFs behind the pin and voltage choices are in [hardware-docs/](hardware-doc
 - Raspberry Pi 3 Model B v1.2, already running Raspberry Pi OS Lite (64-bit), powered by its micro-USB socket.
 - SparkFun NEO-M9N SMA breakout, GPS-17285.
 - One DS3231 module (the common board with the AT24C32 EEPROM and a coin-cell holder) and a CR2032.
-- An L1 active GPS antenna with an SMA plug, happy with about 3.3 V antenna bias and less than 50 mA. The NEO-M9N datasheet covers L1 only. A multi-band antenna is fine if it will run from that bias. The module does not use L2.
+- Slinkdsco active quadrifilar helix, SMA, [B0GV4RP75S](https://www.amazon.com/dp/B0GV4RP75S). The listing covers GPS L1/L2/L5, GLONASS G1/G2, BDS B1/B2a/B2b/B3i, and Galileo E1/E5a/E5b, with a built-in LNA. This NEO-M9N receives the L1 band only. The listing does not publish LNA voltage, current, gain, or group delay.
+- Boobrie BMR200 coax, SMA male to SMA female, 32.8 ft (10 m), 50 ohm, [B0F993R55F](https://www.amazon.com/dp/B0F993R55F). The listing calls it an LMR-200 equivalent and does not print a velocity factor. The delay used below is the Times Microwave LMR-200 figure.
 - Male-to-female jumper wires, 8 inches, for the GPS. Solder the male end into the through-hole and plug the female end onto the Pi. Colors: red `5V`, green `GND`, blue `RX/SDI`, purple `TX/SDO`, grey `PPS`. Twist the grey PPS wire with the GPS green ground wire for the run to the Pi.
 - Female-to-female jumper wires, 8 inches, for the DS3231. The module already has male pins. Colors: white `32K`, grey `SQW`, purple `SCL`, blue `SDA`, black `VCC`, green `GND`. The white and grey wires stay attached to the module and are not plugged into the Pi. Green, blue, purple, and grey are also used on the GPS, so match each wire by which board it leaves, not by color alone. The GPS grey wire is the pulse. The RTC grey wire is `SQW` and must not land on a Pi pin.
 
@@ -78,7 +79,9 @@ The schematic names `TXO` and `RXI` are the silk names `TX/SDO` and `RX/SDI`. `S
 3. Leave the I2C pull-up jumper and the LED jumpers in their factory state. The power LED and the PPS LED are the quick health check.
 4. Do not plug in USB-C. USB VBUS and the right-side `5V` pin are the same net. Using both lets two supplies fight.
 5. Do not plug in a Qwiic cable. Those connectors are 3.3 V, ground, SDA, and SCL. They have no pulse, and this build does not talk to the receiver over I2C. The module's I2C port is Fast-mode only (the datasheet says Standard-mode 100 kHz is not supported), and the Pi's I2C bus stays at 100 kHz for the DS3231. The printed 7-bit address is `0x42`, which would not collide with `0x68`, but gpsd on the Pi wants a serial port.
-6. Screw the antenna onto the SMA jack before the first power-up, and put the antenna where it can see sky. A first fix from a cold start is on the order of 24 to 29 seconds outdoors, and can be much longer indoors or with a blocked view. The PPS LED blinks only after the receiver has a time solution. The small cell on the board is a hot-start backup for the receiver, not the holdover clock. The hookup guide says a full charge of that cell takes about 48 hours of powered operation.
+6. Connect the antenna through the BMR200 cable before the first power-up. The end with the center pin (SMA male) screws into the SparkFun jack. The end with the socket (SMA female) screws onto the antenna. If the antenna’s connector also has a socket, this cable will not mate. Put the helix upright where it can see sky. It does not need a ground plane. A first fix from a cold start is on the order of 24 to 29 seconds outdoors, and can be much longer indoors or with a blocked view. The PPS LED blinks only after the receiver has a time solution. The small cell on the board is a hot-start backup for the receiver, not the holdover clock. The hookup guide says a full charge of that cell takes about 48 hours of powered operation.
+
+The SMA center pin is the antenna supply. On this board the module runs at 3.3 V, and the datasheet sets `VCC_RF` at `VCC − 0.1` V with an operating current of 50 mA. That is about 3.2 V. The absolute-maximum current of 200 mA is the damage line, not the budget. The Slinkdsco page never states what the LNA wants. An antenna that needs 5 V, or more than 50 mA, will not run from this bias, and no `ubxtool` key changes that voltage. The helix also covers L2 and L5. This module has no receiver for those bands, so they stay unused.
 
 ## 3. Raspberry Pi 3, wiring
 
@@ -296,12 +299,14 @@ Raspberry Pi OS puts the config in `/etc/chrony/chrony.conf`. Edit it. Do not de
 3. Add the two reference clocks and the holdover line. `NMEA` is `noselect` on purpose. It numbers the PPS second and must not discipline the clock. `prefer` keeps the pool from beating a locked pulse.
 
    ```text
-   refclock SOCK /run/chrony.ttyAMA0.sock refid NMEA noselect precision 1e-1 offset 0.125
+   refclock SOCK /run/chrony.ttyAMA0.sock refid NMEA noselect precision 1e-1 offset 0
    refclock PPS /dev/pps0 refid PPS lock NMEA poll 3 precision 1e-7 prefer
 
    # Used only when the pulse and the pool are both unreachable.
    local stratum 10
    ```
+
+   Leave both lines like that. On this receiver the NMEA `offset` is 0. The sentence time already falls in the same second as the pulse, which is what `lock NMEA` needs, and the running server behaves best that way. Do not put a guessed serial lag such as 0.125 on that line. The PPS line has no `offset` either. Section 10 advances the pulse inside the receiver by the 40 ns cable delay, and a second copy here would apply that delay twice. The helix type does not add a chrony option. L2 and L5 on the antenna are invisible to this module.
 
 4. Keep, or add, these lines. `rtcsync` copies the system clock into the DS3231 about every 11 minutes, which is how the battery clock tracks GPS time:
 
@@ -418,29 +423,39 @@ Leave the time-pulse rate, polarity, and enable bits as they are. The factory pu
 
 ### Antenna cable delay
 
-`CFG-TP-ANT_CABLEDELAY` is in the M9 SPG 4.04 interface description (UBX-21022436), in nanoseconds. The same table lists the factory value as 50. A positive value advances the pulse by the delay in the antenna, the coax, and any adapter. Nanoseconds are length in meters × 3.336 ÷ velocity factor:
+`CFG-TP-ANT_CABLEDELAY` is in the M9 SPG 4.04 interface description (UBX-21022436), in nanoseconds. The same table lists the factory value as 50. A positive value advances the pulse by the delay in the coax. This build’s cable is the Boobrie BMR200 assembly, SMA male to SMA female, listed as 32.8 ft. The listing calls the cable an LMR-200 equivalent and does not print a velocity factor. Times Microwave’s LMR-200 sheet gives a velocity of propagation of 83% and a time delay of 1.22 ns/ft (4.02 ns/m):
+
+32.8 ft × 1.22 ns/ft = 40.016 ns
+
+The same length is 9.997 m, and the metric figure on that sheet is 4.02 ns/m, which gives 40.2 ns. The register is an integer, so the value to write is 40. The two SMA connectors add well under a nanosecond and are left out. The Slinkdsco listing publishes no LNA group delay, so none is added on top of 40. time-pi’s worked example is 82 ns, about 20 m of H155, and the playbook only writes the key when `gnss_cable_delay_ns` is set. Do not copy 82.
+
+For a different cable, nanoseconds are length in meters × 3.336 ÷ velocity factor:
 
 | Cable | Velocity factor | ns per meter |
 | --- | --- | --- |
 | RG-174, RG-58 | 0.66 | 5.05 |
 | LMR-195 | 0.80 | 4.17 |
 | Belden H155 | 0.81 | 4.12 |
+| LMR-200, BMR200 as used here | 0.83 | 4.02 |
 | LMR-240 | 0.84 | 3.97 |
 | LMR-400 | 0.85 | 3.92 |
 
-time-pi’s worked example is 82 ns, which is about 20 m of H155, and the playbook only writes the key when `gnss_cable_delay_ns` is set. Do not copy 82. Read the item first:
+At GPS L1 the same LMR-200 sheet is 42.4 dB per 100 m at 1500 MHz, so this 10 m run drops a bit over 4 dB. That is a normal loss for an active antenna. The NEO-M9N operating table also caps external gain at the RF input at 30 dB. The cable accounts for about 4 dB of that budget. The helix LNA gain is not on the listing, so the remaining headroom is unknown. A fix that is strong outdoors and still will not lock, or a C/N0 that sits pinned at the top of the scale, is the sign to look at that gain. There is no `ubxtool` key for it.
+
+This Pi timestamps the pulse in software, and that path is microseconds (see the README). Forty nanoseconds will not show up in `chronyc sourcestats`. The value is still the right one to store, and the PPS `refclock` line stays without an `offset` so the 40 ns is applied once. Read the item first:
 
 ```bash
 ubxtool -g CFG-TP-ANT_CABLEDELAY,0
 ```
 
-A value of 50 is the factory default, not a measurement of this antenna. This Pi timestamps the pulse in software, and that path is microseconds (see the README), so a short lead sits inside noise chrony already has. Set a new value only when the coax length and the velocity factor are known:
+A value of 50 is the factory default. Write 40, then confirm the flash layer (layer 2):
 
 ```bash
-ubxtool -z CFG-TP-ANT_CABLEDELAY,<ns>
+ubxtool -z CFG-TP-ANT_CABLEDELAY,40
+ubxtool -g CFG-TP-ANT_CABLEDELAY,2
 ```
 
-Replace `<ns>` with that result. If the read is NAK’d, leave the pulse configuration alone. There is no `ts2phc` correction to fall back on. This Pi has no NIC hardware clock.
+The flash read should show `val 40`. If the read is NAK’d, leave the pulse configuration alone. There is no `ts2phc` correction to fall back on. This Pi has no NIC hardware clock.
 
 ### Baud rate
 
