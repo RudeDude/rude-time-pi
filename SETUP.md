@@ -221,7 +221,7 @@ sudo stty -F /dev/ttyAMA0 38400 raw -echo
 sudo timeout 5 cat /dev/ttyAMA0
 ```
 
-You want readable NMEA sentences, for example lines starting with `$GNGGA` or `$GNRMC`. The receiver defaults to 38400 baud, 8N1, NMEA only. A fix is not required for some of those sentences, but a position fix is required before the PPS LED blinks.
+You want readable NMEA sentences, for example lines starting with `$GNGGA` or `$GNRMC`. The receiver defaults to 38400 baud, 8N1, NMEA only, and that is the rate the rest of this procedure uses. A fix is not required for some of those sentences, but a position fix is required before the PPS LED blinks.
 
 Garbage characters mean the baud rate or the TX/RX wiring is wrong. Silence means TX/RX is swapped, the ground is missing, or the SPI jumper got closed.
 
@@ -399,7 +399,7 @@ Anything short of that is a failed save. The script prints the ACK or the NAK an
 
 time-pi’s GPS notes cover two receivers. The baud recipe was worked out on a NEO-M9N at protocol 32.01 ([time-pi issue 11](https://github.com/geerlingguy/time-pi/issues/11)), and the playbook’s cable-delay task uses whatever `PROTVER` `MON-VER` reports. The survey-in block further down that README is for a ZED-F9T at protocol 29.20. This SparkFun board is the NEO-M9N case. The script stops before any write unless `MON-VER` reports `PROTVER=32.01` and `MOD=NEO-M9N`. Geerling’s NEO-M9N on the same protocol also reported `FWVER=SPG 4.04`. A different `FWVER` is printed and is not a failure. A different `PROTVER` is a stop.
 
-If the script says the gpsd baud and the receiver baud disagree, `ubxtool` answered `Type of /dev/ttyAMA0 is unknown`. Put the matching `-s` speed back into `GPSD_OPTIONS` (38400 until the baud step below), restart gpsd, and run the script again.
+If the script says the gpsd baud and the receiver baud disagree, `ubxtool` answered `Type of /dev/ttyAMA0 is unknown`. The working pair is a receiver at 38400 and `GPSD_OPTIONS="-n"` with no `-s`. Put that back, restart gpsd, and run the script again. A later baud change is a separate section and is not part of this pass.
 
 ### Stationary mode
 
@@ -436,28 +436,52 @@ The script writes `CFG-TP-ANT_CABLEDELAY,40` the same way it writes the dynamic 
 
 ### Baud rate
 
-The script does not change the baud rate, and it does not cold-boot the receiver. The receiver and gpsd are on 38400, and that is a working link. Four constellations at the default NMEA set can crowd it. time-pi recommends 115200. Change it when `cgps` shows gaps or checksum errors while `ppstest` stays clean. On this module class, `ubxtool -p SAVE` with no protocol version did not survive reboot, and `ubxtool -c SAVE -f devFlash` failed because `devFlash` is not a save target. The sequence that was still 115200 after a power cycle:
+Leave the link at 38400. That is the receiver default. Section 6 checks the port at that rate, and section 7 leaves gpsd with `GPSD_OPTIONS="-n"` and no `-s`. That pair is working. The receiver script does not change the rate and does not cold-boot the module. time-pi mentions 115200 for a crowded NMEA stream. That change is not part of this pass.
 
-```bash
-ubxtool -S 115200
-ubxtool -p SAVE -P 32.01
-ubxtool -p COLDBOOT -P 32.01
-```
+Do not run `ubxtool -S`, `ubxtool -p SAVE`, or `ubxtool -p COLDBOOT` to change the rate. `-S` switches the live UART while gpsd is still at 38400, so a SAVE sent after it can miss the module. On this module class a SAVE with no `-P 32.01` did not survive reboot, and `ubxtool -c SAVE -f devFlash` is not a valid target.
 
-`COLDBOOT` restarts the receiver at the saved rate. gpsd is still expecting 38400, so update `/etc/default/gpsd` before the next check:
+#### Changing the rate later
 
-```text
-GPSD_OPTIONS="-s 115200 -n"
-```
+This is an isolated step. Do it only when `cgps` shows gaps or checksum errors while `ppstest` stays clean, and finish all four parts before any other command talks to the receiver. The order is the stored baud on the module, then the serial port gpsd will open next, then one reboot so both sides come up together.
 
-Keep `DEVICES="/dev/ttyAMA0"` and `USBAUTO="false"`. Then:
+1. Store 115200 in battery-backed RAM and flash, and leave the running UART alone. On a VALSET the layer argument is a bitmap: 1 is RAM, 2 is battery-backed RAM, 4 is flash. Bitmap 6 is battery-backed RAM plus flash. RAM is left out, so the port stays at 38400 and `ubxtool` can still read the answer.
 
-```bash
-sudo systemctl restart gpsd
-ubxtool -p CFG-PRT
-```
+   ```bash
+   ubxtool -P 32.01 -z CFG-UART1-BAUDRATE,115200,6
+   ubxtool -P 32.01 -g CFG-UART1-BAUDRATE,0
+   ubxtool -P 32.01 -g CFG-UART1-BAUDRATE,1
+   ubxtool -P 32.01 -g CFG-UART1-BAUDRATE,2
+   ```
 
-UART1 `baudRate` should be 115200. `cgps -s` should still update. There is no baud line to add to `config.txt`, and no `/dev/ttyS10` symlink. That name belonged to the TimeHAT serial wiring, not to this GPIO UART.
+   The set has to ACK `CFG-VALSET`. In the noise, the lines that matter are `item CFG-UART1-BAUDRATE`. RAM (layer 0) must still be 38400. Battery-backed RAM (layer 1) and flash (layer 2) must be 115200. If the set is NAK'd, or flash is not 115200, stop. The live link is still 38400. Do not reboot.
+
+2. Point the next gpsd start at that saved rate. Do not restart gpsd in this step. The running daemon still has the port at 38400, which matches the receiver until the module loses power.
+
+   In `/etc/default/gpsd` change only the options line:
+
+   ```text
+   GPSD_OPTIONS="-s 115200 -n"
+   ```
+
+   Leave `DEVICES="/dev/ttyAMA0"` and `USBAUTO="false"`.
+
+3. Reboot the Pi. The receiver is powered from the Pi's 5 V pin, so it loads the flash baud as the board comes back, and gpsd opens `/dev/ttyAMA0` at 115200. That is the permanent save and the serial-port change landing together. There is no baud line to add to `config.txt`, and no `/dev/ttyS10` symlink. That name belonged to the TimeHAT serial wiring, not to this GPIO UART.
+
+   ```bash
+   sudo reboot
+   ```
+
+4. After it is back, confirm both sides. RAM and flash should both show 115200, and `cgps` should still update:
+
+   ```bash
+   ubxtool -P 32.01 -g CFG-UART1-BAUDRATE,0
+   ubxtool -P 32.01 -g CFG-UART1-BAUDRATE,2
+   cgps -s
+   ```
+
+   `ubxtool -P 32.01 -p CFG-PRT` is the same fact in the port report: UART1 `baudRate` 115200.
+
+   If `cgps` is silent, the two sides did not meet. Do not send another baud command. When step 1 had already shown flash at 115200, set `GPSD_OPTIONS="-s 115200 -n"` and run `sudo systemctl restart gpsd`. When step 1 never stored 115200, put `GPSD_OPTIONS="-n"` back and restart gpsd.
 
 ### Left out on purpose
 

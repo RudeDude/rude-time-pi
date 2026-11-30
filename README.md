@@ -102,7 +102,7 @@ Raspberry Pi OS Lite, chrony, and gpsd. No Ansible, no linuxptp, and no second t
 
 - Stationary dynamic model (`CFG-NAVSPG-DYNMODEL` set to 2). The NEO-M9N integration manual calls that the model for a timing antenna that does not move. The factory model is portable. time-pi does not set this item. On the ZED-F9T it surveys the antenna into TIME mode instead, and this SPG firmware has no such mode.
 - Antenna cable delay (`CFG-TP-ANT_CABLEDELAY` set to 40). That is 32.8 ft of BMR200, using the LMR-200 time delay of 1.22 ns/ft. The SPG 4.04 default is 50 ns. The helix listing publishes no LNA group delay, so none is added. The PPS line in chrony gets no matching offset. time-pi’s 82 ns example is 20 m of H155 on a ZED-F9T.
-- A baud change to 115200, only if 38400 is dropping sentences. The save that survived a power cycle on Geerling’s NEO-M9N is `ubxtool -p SAVE -P 32.01` followed by `ubxtool -p COLDBOOT -P 32.01`, then `GPSD_OPTIONS="-s 115200 -n"`. A plain `ubxtool -p SAVE` did not stick on that module.
+- The UART stays at 38400. That rate is working. A move to 115200 is a separate step in [SETUP.md](SETUP.md): store the new rate in battery-backed RAM and flash while the live port stays at 38400, point gpsd at 115200, then reboot so the module and the serial port come up together. `ubxtool -S` followed by `SAVE` is not that step.
 
 The TIME-mode block in the time-pi README (`CFG-TMODE-*` with `-P 29.20`) stays out. Those keys are the ZED-F9T survey. A wrong fixed position produces wrong time, and this receiver will not take the setting.
 
