@@ -17,6 +17,16 @@ The PDFs behind the pin and voltage choices are in [hardware-docs/](hardware-doc
 
 Leave the second DS3231 unwired.
 
+## Wiring diagrams
+
+The pictures match the wires below. A color is not enough on its own: green, blue, purple, and grey are each used on both boards. The drawing files are `docs/wiring-gps.svg`, `docs/wiring-ds3231.svg`, and `docs/wiring-pi.svg`.
+
+![GPS jumper wiring. Grey PPS to Pi pin 7, green ground to pin 9, red 5V to pin 2, blue RX/SDI to pin 8, purple TX/SDO to pin 10.](docs/wiring-gps.png)
+
+![DS3231 jumper wiring. White 32K and grey SQW stay unplugged. Purple SCL to pin 5, blue SDA to pin 3, black VCC to pin 1, green ground to pin 6.](docs/wiring-ds3231.png)
+
+![Pi 3 header. Pin 1 is the square pad nearest the SD card. The female ends land on pins 1, 2, 3, 5, 6, 7, 8, 9, and 10. Pin 4 is empty.](docs/wiring-pi.png)
+
 ## 1. DS3231 module
 
 The Maxim datasheet is the chip. This module adds the EEPROM, the coin cell, a male pin header, and pull-up resistors from SDA and SCL to whatever you connect to `VCC`.
