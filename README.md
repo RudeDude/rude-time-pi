@@ -19,13 +19,13 @@ With a satellite fix, the system clock should land in the microsecond range. The
 
 ## Hardware
 
-| Role     | Part |
-| ---      | --- |
-| Computer | Raspberry Pi 3 Model B v1.2, (1.2 GHz quad-core 64-bit ARM Cortex-A53 CPU inside the Broadcom BCM2837) Raspberry Pi OS Lite |
-| GNSS     | SparkFun GPS Breakout NEO-M9N, SMA, Qwiic ([GPS-17285](https://www.sparkfun.com/sparkfun-gps-breakout-neo-m9n-sma-qwiic.html) ) |
+| Role      | Part    |
+| ------    | ------  |
+| Computer  | Raspberry Pi 3 Model B v1.2, (1.2 GHz quad-core 64-bit ARM Cortex-A53 CPU inside the Broadcom BCM2837) Raspberry Pi OS Lite |
+| GNSS      | SparkFun GPS Breakout NEO-M9N, SMA, Qwiic ([GPS-17285](https://www.sparkfun.com/sparkfun-gps-breakout-neo-m9n-sma-qwiic.html) ) |
 | Holdover clock | One [DS3231 AT24C32 I2C RTC Module](https://www.amazon.com/dp/B09LLMYBM1) |
-| Antenna  | Slinkdsco active quadrifilar helix, SMA ([B0GV4RP75S](https://www.amazon.com/dp/B0GV4RP75S)). L1/L2/L5 coverage. This receiver uses L1 only |
-| Coax     | Boobrie BMR200, SMA male to SMA female, 32.8 ft ([B0F993R55F](https://www.amazon.com/dp/B0F993R55F)). Cable delay 40 ns |
+| Antenna   | Slinkdsco active quadrifilar helix, SMA ([B0GV4RP75S](https://www.amazon.com/dp/B0GV4RP75S)). L1/L2/L5 coverage. This receiver uses L1 only |
+| Coax      | Boobrie BMR200, SMA male to SMA female, 32.8 ft ([B0F993R55F](https://www.amazon.com/dp/B0F993R55F)). Cable delay 40 ns |
 
 After the module is wired and known good, wrap it in non-conductive foam. The DS3231 already temperature-compensates its own crystal. The foam is there to slow the temperature changes around that crystal.
 
