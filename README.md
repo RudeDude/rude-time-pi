@@ -1,7 +1,5 @@
 # Rude Time Pi
 
-> **Online, not finished.** The wiring matches the diagrams, gpsd and chrony are installed, and the PPS and NMEA sources have been tested. The five GPS jumper pins are only friction-fit in the through-holes. They conduct, and they still need to be soldered. The receiver pass is [scripts/ubx-receiver-setup.py](scripts/ubx-receiver-setup.py), described in [SETUP.md](SETUP.md), and it has not been confirmed on this Pi. The kernel attempt is written there too and has not been applied. The monitoring tools, the helper scripts, and temperature compensation below are not done yet. Expect this file and SETUP.md to change as those are tried.
-
 A Raspberry Pi 3 Model B stratum 1 NTP server. A u-blox NEO-M9N supplies GPS time and a once-per-second pulse. A DS3231 keeps time while the satellites and the network are both unavailable, and across a power cut.
 
 This project follows the GPS-plus-chrony idea in [Jeff Geerling's time-pi](https://github.com/geerlingguy/time-pi). It does not copy that repository's hardware or its install method.
@@ -23,15 +21,13 @@ With a satellite fix, the system clock should land in the microsecond range. The
 
 | Role | Part |
 | --- | --- |
-| Computer | Raspberry Pi 3 Model B v1.2, Raspberry Pi OS Lite (64-bit) |
-| GNSS | SparkFun GPS Breakout NEO-M9N, SMA, Qwiic (GPS-17285) |
-| Holdover clock | One DS3231 module with AT24C32 EEPROM and a CR2032 |
+| Computer | Raspberry Pi 3 Model B v1.2, (1.2 GHz quad-core 64-bit ARM Cortex-A53 CPU inside the Broadcom BCM2837) Raspberry Pi OS Lite |
+| GNSS | SparkFun GPS Breakout NEO-M9N, SMA, Qwiic ([GPS-17285](https://www.sparkfun.com/sparkfun-gps-breakout-neo-m9n-sma-qwiic.html) ) |
+| Holdover clock | One [DS3231 AT24C32 I2C RTC Module](https://www.amazon.com/dp/B09LLMYBM1?ref=ppx_yo2ov_dt_b_fed_asin_title&th=1 |
 | Antenna | Slinkdsco active quadrifilar helix, SMA ([B0GV4RP75S](https://www.amazon.com/dp/B0GV4RP75S)). L1/L2/L5 coverage. This receiver uses L1 only |
 | Coax | Boobrie BMR200, SMA male to SMA female, 32.8 ft ([B0F993R55F](https://www.amazon.com/dp/B0F993R55F)). Cable delay 40 ns |
 
-A second DS3231 is on hand and stays in the box. Its I2C address is fixed at `0x68` (datasheet slave address `1101000`). The `A0`–`A2` pads on the module change only the EEPROM address, not the clock. Two of them on the same bus will answer at once. Averaging two free-running chips would not move the system clock anyway. Chrony uses one reference at a time, and the GPS pulse is already far tighter than a ±2 ppm RTC.
-
-After the module is wired and known good, wrap it in non-conductive foam. The DS3231 already temperature-compensates its own crystal. The foam is there to slow the air temperature around that crystal. Do not use conductive foam, and do not wrap the Pi or the GPS board.
+After the module is wired and known good, wrap it in non-conductive foam. The DS3231 already temperature-compensates its own crystal. The foam is there to slow the temperature changes around that crystal.
 
 ## How time moves
 
@@ -126,8 +122,3 @@ Two tools from the time-pi work, installed on their own rather than through that
 - `chrony-temp.py` fits a chrony `tempcomp` line from the system-clock rate and a temperature sensor.
 - `holdover-estimate.py` estimates how far the clock drifts after GPS and NTP both stop.
 
-### Temperature compensation
-
-Chrony's `tempcomp` directive corrects the system oscillator from a temperature sensor on the Pi. The coefficients will come from `chrony-temp.py`, not from a guess.
-
-The DS3231 becomes the kernel RTC (`/dev/rtc`). `tempcomp` will be added only if the Pi's own clock is still present, and is still the oscillator chrony should correct, after that overlay is loaded. The DS3231 is not compensated by this line. It has its own TCXO, plus the foam wrap above.
